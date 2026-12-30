@@ -1,0 +1,36 @@
+# Gradle & Android Studio
+.gradle/
+.kotlin/
+.idea/
+*.iml
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# Build outputs & APKs
+*.apk
+*.aab
+*.ap_
+*.dex
+app/src/main/jniLibs/
+
+# Signing keys & secrets — NEVER commit!
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+.env
+.env.*
+
+# Rust build artifacts
+rust-core/target/
+rust-core/Cargo.lock
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp

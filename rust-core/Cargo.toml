@@ -1,0 +1,18 @@
+[package]
+name = "zevu_core"
+version = "1.0.0"
+edition = "2021"
+description = "ZEVU zero-dependency Rust core engine for priority queuing, spring physics, adaptive FPS pacing, timers, and UPI validation."
+
+[lib]
+name = "zevu_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

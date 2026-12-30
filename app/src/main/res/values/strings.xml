@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZEVU</string>
+    <string name="app_tagline">Your Screen. Your Island. Your Experience.</string>
+    <string name="creator_credit">Made by Krishna</string>
+    <string name="notification_listener_label">ZEVU Island Access</string>
+    <string name="service_channel_name">ZEVU Overlay Service</string>
+    <string name="service_channel_desc">Keeps the ZEVU Dynamic Island overlay responsive above apps.</string>
+    <string name="service_notification_title">ZEVU Island is active</string>
+    <string name="service_notification_text">Tap to open ZEVU settings and customization studio.</string>
+    <string name="upi_id">9389091301@fam</string>
+    <string name="buy_coffee_title">Buy Me a Coffee</string>
+    <string name="buy_coffee_subtitle">Enjoying ZEVU? Support its development with a coffee. Every contribution helps me build better experiences.</string>
+</resources>

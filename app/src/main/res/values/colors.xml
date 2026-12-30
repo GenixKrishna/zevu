@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="zevu_bg">#FF050608</color>
+    <color name="zevu_surface">#FF11141B</color>
+    <color name="zevu_elevated">#FF1D2330</color>
+    <color name="zevu_text_primary">#FFF5F7FF</color>
+    <color name="zevu_text_secondary">#FFA0A7B5</color>
+    <color name="zevu_violet">#FFA78BFA</color>
+    <color name="zevu_cyan">#FF36D9FF</color>
+    <color name="zevu_green">#FF35E6A5</color>
+    <color name="zevu_red">#FFFF5578</color>
+    <color name="zevu_orange">#FFFFAD42</color>
+</resources>
