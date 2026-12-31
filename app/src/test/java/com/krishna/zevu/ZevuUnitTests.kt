@@ -93,5 +93,7 @@ class ZevuUnitTests {
         assertTrue(cfg.specialDaysEnabled)
         assertFalse(cfg.weatherEnabled) // opt-in privacy by default
         assertFalse(cfg.privacyMode)
+        assertFalse(cfg.hideSensitiveContent) // never redact authorized WhatsApp/IG/Telegram/SMS previews by default
+        assertFalse(cfg.hideSenders)
     }
 }

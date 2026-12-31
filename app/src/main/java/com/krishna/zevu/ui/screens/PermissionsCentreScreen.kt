@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.krishna.zevu.integrations.ZevuInCallService
+import com.krishna.zevu.overlay.ZevuAccessibilityOverlayService
 import com.krishna.zevu.permissions.PermissionManager
 import com.krishna.zevu.ui.components.GlassCard
 import com.krishna.zevu.ui.components.SectionHeader
@@ -113,6 +115,31 @@ fun PermissionsCentreScreen() {
                 onAction = { btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }
             )
         }
+
+        Spacer(Modifier.height(10.dp))
+        val lockOverlayEnabled = ZevuAccessibilityOverlayService.isEnabledInSettings(context)
+        PermissionCard(
+            title = "Lockscreen Overlay (Optional)",
+            description = "Uses Android TYPE_ACCESSIBILITY_OVERLAY so ZEVU appears cleanly on supported lockscreens. Zero screen-content reading, zero gesture interception.",
+            granted = lockOverlayEnabled,
+            buttonLabel = "Enable Lockscreen Overlay",
+            onAction = { ZevuAccessibilityOverlayService.openAccessibilitySettings(context) }
+        )
+
+        Spacer(Modifier.height(10.dp))
+        val isDialer = ZevuInCallService.isDefaultDialer(context)
+        PermissionCard(
+            title = "Full Call Controls (Optional)",
+            description = if (isDialer) "ZEVU is set as Default Dialer for full InCallService controls."
+            else "Optional: Android allows full Answer/Reject/Speaker/Mute only for the Default Dialer. Otherwise ZEVU uses authorized call notification actions.",
+            granted = isDialer,
+            buttonLabel = "Set Call Role (Optional)",
+            onAction = {
+                ZevuInCallService.createRequestDialerIntent(context)?.let { intent ->
+                    runCatching { context.startActivity(intent) }
+                }
+            }
+        )
 
         Spacer(Modifier.height(10.dp))
         PermissionCard(

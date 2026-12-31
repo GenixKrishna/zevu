@@ -51,8 +51,8 @@ fun MediaDiagnosticsScreen() {
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         SectionHeader(
-            "Media Diagnostics",
-            "Live inspection of Android MediaSession & EXTRA_MEDIA_SESSION token detection."
+            "Media Integration Status",
+            "100% automatic event-driven MediaSession & AudioPlaybackCallback detection."
         )
 
         GlassCard(accentBorder = diag.activeSessionCount > 0 || diag.boundPackage != "None") {
@@ -103,21 +103,16 @@ fun MediaDiagnosticsScreen() {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = {
-                MediaSessionMonitor.start(context)
-                MediaSessionMonitor.rebind()
-                Toast.makeText(context, "Rescanned active media sessions", Toast.LENGTH_SHORT).show()
-            },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = ZevuColors.Violet,
-                contentColor = ZevuColors.Background
+        Spacer(Modifier.height(12.dp))
+        GlassCard {
+            Text("Automatic Event-Driven Detection", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = ZevuColors.Green)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "ZEVU automatically listens for MediaSessionManager changes, EXTRA_MEDIA_SESSION tokens, and AudioManager playback callbacks — no manual scan or polling needed.",
+                fontSize = 12.sp,
+                color = ZevuColors.TextSecondary,
+                lineHeight = 17.sp
             )
-        ) {
-            Text("Rescan Active Media Sessions", fontWeight = FontWeight.SemiBold)
         }
 
         if (!perms.notificationListenerGranted) {

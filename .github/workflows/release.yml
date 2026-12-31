@@ -128,7 +128,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "ZEVU ${GITHUB_REF_NAME}"
+          name: "ZEVU ${{ github.ref_name }}"
           body_path: release_notes.md
           files: |
             ZEVU.apk

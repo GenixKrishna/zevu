@@ -289,7 +289,10 @@ class IslandOverlayService : Service() {
 
     private fun applyLockscreenVisibility(screenOn: Boolean, isLocked: Boolean, allowOnLockscreen: Boolean) {
         val v = islandView ?: return
-        val shouldShow = screenOn && (!isLocked || allowOnLockscreen)
+        // When locked & Accessibility lockscreen overlay IS connected, yield to ZevuAccessibilityOverlayService
+        // so there are ZERO duplicate overlays!
+        val accessibilityOwnsLock = isLocked && allowOnLockscreen && ZevuAccessibilityOverlayService.isConnected.value
+        val shouldShow = screenOn && !accessibilityOwnsLock && (!isLocked || allowOnLockscreen)
         v.visibility = if (shouldShow) View.VISIBLE else View.GONE
     }
 

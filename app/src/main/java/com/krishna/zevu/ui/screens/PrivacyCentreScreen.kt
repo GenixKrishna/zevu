@@ -137,10 +137,17 @@ fun PrivacyCentreScreen() {
             )
             SettingToggleRow(
                 "Hide Sensitive System Alerts",
-                "Respect Android VISIBILITY_PRIVATE flag automatically",
+                "Optional: redact notifications flagged VISIBILITY_PRIVATE (off by default so WhatsApp/IG/Telegram previews display)",
                 config.hideSensitiveContent,
                 { v -> prefs.update { it.copy(hideSensitiveContent = v) } },
                 accent = ZevuColors.Green
+            )
+            SettingToggleRow(
+                "Hide Sender Names",
+                "Show app name instead of contact/sender names",
+                config.hideSenders,
+                { v -> prefs.update { it.copy(hideSenders = v) } },
+                accent = ZevuColors.Cyan
             )
             SettingToggleRow(
                 "Keep Local Notification History",

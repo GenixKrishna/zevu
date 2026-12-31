@@ -4,6 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -66,8 +69,11 @@ object MediaSessionMonitor {
 
     private var appContext: Context? = null
     private var sessionManager: MediaSessionManager? = null
+    private var audioManager: AudioManager? = null
     private var activeController: MediaController? = null
+    private var audioCallbackRegistered = false
     private val sessionFallbacks = HashMap<String, SessionFallback>()
+    private const val AUDIO_FALLBACK_ID = "zevu_audio_playback_fallback"
     private var lastSourceMethod: String = "None"
     private var tokenFallbackHits: Int = 0
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -110,6 +116,39 @@ object MediaSessionMonitor {
         }
     }
 
+    private val audioPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            val activeMediaAudio = configs.orEmpty().any {
+                it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA
+            }
+            if (activeMediaAudio) {
+                // Immediately check for newly created sessions without polling or manual buttons
+                if (activeController == null) {
+                    rebind()
+                }
+                // Honest limited fallback indicator ONLY when no controllable MediaSession exists
+                if (activeController == null && ZevuApp.instance.preferences.current().enableMusic) {
+                    EventHub.post(
+                        IslandEvent(
+                            id = AUDIO_FALLBACK_ID,
+                            dedupKey = AUDIO_FALLBACK_ID,
+                            type = EventType.MEDIA,
+                            title = "Audio Playing",
+                            subtitle = "No session controls exposed",
+                            appName = "Audio",
+                            accentHex = 0xFF9164FF,
+                            isPlaying = true,
+                            ttlMs = 30_000L
+                        ),
+                        prioritizeMediaOverNotifications = ZevuApp.instance.preferences.current().prioritizeMediaOverNotifications
+                    )
+                }
+            } else {
+                EventHub.remove(AUDIO_FALLBACK_ID)
+            }
+        }
+    }
+
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publishFromController()
         override fun onMetadataChanged(metadata: MediaMetadata?) = publishFromController()
@@ -126,6 +165,7 @@ object MediaSessionMonitor {
 
     fun start(context: Context) {
         appContext = context.applicationContext
+        registerAudioPlaybackCallback(context)
         val granted = PermissionManager.isNotificationListenerEnabled(context)
         updateDiagnostics { copy(permissionGranted = granted) }
         if (!granted) {
@@ -263,14 +303,28 @@ object MediaSessionMonitor {
         }
     }
 
+    private fun registerAudioPlaybackCallback(context: Context) {
+        if (audioCallbackRegistered) return
+        runCatching {
+            audioManager = context.getSystemService(AudioManager::class.java)
+            audioManager?.registerAudioPlaybackCallback(audioPlaybackCallback, mainHandler)
+            audioCallbackRegistered = true
+        }
+    }
+
     fun stop() {
         mainHandler.removeCallbacks(progressRunnable)
         detachController()
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+        if (audioCallbackRegistered) {
+            runCatching { audioManager?.unregisterAudioPlaybackCallback(audioPlaybackCallback) }
+            audioCallbackRegistered = false
+        }
         isStarted = false
         sessionFallbacks.clear()
         EventHub.setMediaActive(false)
         EventHub.remove(MEDIA_EVENT_ID)
+        EventHub.remove(AUDIO_FALLBACK_ID)
         updateDiagnostics {
             copy(
                 listenerRegistered = false,
@@ -440,6 +494,7 @@ object MediaSessionMonitor {
             return
         }
 
+        EventHub.remove(AUDIO_FALLBACK_ID)
         EventHub.setMediaActive(playing || paused || buffering)
         EventHub.post(
             IslandEvent(
