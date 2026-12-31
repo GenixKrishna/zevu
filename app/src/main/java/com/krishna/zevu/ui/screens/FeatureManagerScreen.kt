@@ -161,6 +161,15 @@ fun FeatureManagerScreen(onNavigate: (String) -> Unit) {
 
         Spacer(Modifier.height(12.dp))
         OutlinedButton(
+            onClick = { onNavigate("media_diagnostics") },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text("Open Media Diagnostics & Rescan")
+        }
+
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
             onClick = { onNavigate("privacy") },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp)

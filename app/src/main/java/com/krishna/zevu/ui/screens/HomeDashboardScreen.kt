@@ -276,8 +276,8 @@ fun HomeDashboardScreen(
             QuickTile(Modifier.weight(1f), Icons.Rounded.Security, "Permissions", "iQOO / Funtouch", ZevuColors.Green) {
                 onNavigate("permissions")
             }
-            QuickTile(Modifier.weight(1f), Icons.Rounded.Timer, "Features", "Events & Privacy", ZevuColors.Orange) {
-                onNavigate("features")
+            QuickTile(Modifier.weight(1f), Icons.Rounded.Timer, "Media Diag", "Live sessions", ZevuColors.Orange) {
+                onNavigate("media_diagnostics")
             }
         }
 

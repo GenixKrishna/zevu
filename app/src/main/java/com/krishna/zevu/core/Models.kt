@@ -31,13 +31,13 @@ enum class IslandThemePreset(
     val accentHex: Long,
     val borderHex: Long
 ) {
-    ORIGINAL_ZEVU("zevu", "Original ZEVU", 0xFF050608, 0xFFF5F7FF, 0xFFA78BFA, 0x44A78BFA),
-    AMOLED_BLACK("amoled", "AMOLED Black", 0xFF000000, 0xFFF5F7FF, 0xFF36D9FF, 0x26FFFFFF),
-    VIOLET_NEON("violet", "Violet Neon", 0xFF090612, 0xFFF5F0FF, 0xFFA78BFA, 0x77A78BFA),
-    ICE_CYAN("cyan", "Ice Cyan", 0xFF040A10, 0xFFEFFBFF, 0xFF36D9FF, 0x6636D9FF),
-    EMERALD("emerald", "Emerald", 0xFF040B08, 0xFFEFFFF8, 0xFF35E6A5, 0x6635E6A5),
-    MONOCHROME("mono", "Minimal Mono", 0xFF0A0A0D, 0xFFFFFFFF, 0xFFE4E7EE, 0x44FFFFFF),
-    CUSTOM("custom", "Custom", 0xFF050608, 0xFFF5F7FF, 0xFFA78BFA, 0x44A78BFA)
+    ORIGINAL_ZEVU("zevu", "ZEVU Original", 0xFF050608, 0xFFF5F7FF, 0xFFA78BFA, 0x55A78BFA),
+    AMOLED_BLACK("amoled", "AMOLED Black", 0xFF000000, 0xFFF5F7FF, 0xFF36D9FF, 0x2EFFFFFF),
+    VIOLET_NEON("violet", "Violet Neon", 0xFF0A0614, 0xFFF5F0FF, 0xFFA78BFA, 0x80A78BFA),
+    ICE_CYAN("cyan", "Ice Cyan", 0xFF040B12, 0xFFEFFBFF, 0xFF36D9FF, 0x7036D9FF),
+    EMERALD("emerald", "Emerald", 0xFF040D09, 0xFFEFFFF8, 0xFF35E6A5, 0x7035E6A5),
+    MONOCHROME("mono", "Monochrome", 0xFF0B0B0F, 0xFFFFFFFF, 0xFFE4E7EE, 0x48FFFFFF),
+    CUSTOM("custom", "Custom", 0xFF050608, 0xFFF5F7FF, 0xFFA78BFA, 0x55A78BFA)
 }
 
 data class IslandAction(
@@ -45,6 +45,13 @@ data class IslandAction(
     val pendingIntent: PendingIntent?,
     val remoteInput: RemoteInput? = null,
     val isDestructive: Boolean = false
+)
+
+data class MediaCustomControl(
+    val label: String,
+    val actionKey: String,
+    val isShuffle: Boolean = false,
+    val isRepeat: Boolean = false
 )
 
 data class IslandEvent(
@@ -63,16 +70,20 @@ data class IslandEvent(
     val urgent: Boolean = false,
     val sensitive: Boolean = false,
     val count: Int = 1,
-    val progress: Float? = null,          // 0f..1f for downloads/battery/music
+    val progress: Float? = null,
     val isIndeterminate: Boolean = false,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val canSeek: Boolean = false,
+    val shuffleAction: MediaCustomControl? = null,
+    val repeatAction: MediaCustomControl? = null,
     val batteryPercent: Int? = null,
     val batteryTempC: Float? = null,
     val isCharging: Boolean = false,
     val isMissedCall: Boolean = false,
     val isOngoingCall: Boolean = false,
+    val isDownload: Boolean = false,
     val isTimerRunning: Boolean = false,
     val timerEndMs: Long = 0L,
     val timerElapsedMs: Long = 0L,
@@ -97,25 +108,25 @@ data class IslandConfig(
     val enabled: Boolean = true,
     val startOnBoot: Boolean = true,
     // Position
-    val horizontalAlign: Float = 0f,     // -1f left .. 0f center .. +1f right
-    val verticalOffsetDp: Float = 6f,    // extra offset below safe cutout/status
+    val horizontalAlign: Float = 0f,
+    val verticalOffsetDp: Float = 6f,
     // Size
-    val pillWidthDp: Float = 132f,
+    val pillWidthDp: Float = 136f,
     val pillHeightDp: Float = 36f,
     val expandedWidthRatio: Float = 0.92f,
-    val expandedHeightRatio: Float = 0.30f, // ~25-35% usable screen area target
+    val expandedHeightRatio: Float = 0.30f, // Max ceiling ratio for content-aware layout (25-35%)
     val cornerRadiusDp: Float = 28f,
     val contentPaddingDp: Float = 16f,
-    // Appearance
+    // Appearance / Glass
     val themePresetId: String = IslandThemePreset.ORIGINAL_ZEVU.id,
     val bgColorHex: Long = 0xFF050608,
     val textColorHex: Long = 0xFFF5F7FF,
     val accentColorHex: Long = 0xFFA78BFA,
-    val transparency: Float = 0.96f,
-    val blurIntensity: Float = 0.7f,
-    val glowIntensity: Float = 0.55f,
+    val transparency: Float = 0.92f,
+    val blurIntensity: Float = 0.75f,
+    val glowIntensity: Float = 0.60f,
     val borderThicknessDp: Float = 1.0f,
-    val shadowIntensity: Float = 0.5f,
+    val shadowIntensity: Float = 0.55f,
     // Idle display
     val showClockInIdle: Boolean = true,
     val showBatteryInIdle: Boolean = false,
@@ -128,7 +139,7 @@ data class IslandConfig(
     val eventSpecificMotion: Boolean = true,
     val reducedMotion: Boolean = false,
     // Behaviour
-    val autoCollapseSec: Int = 6,
+    val autoCollapseSec: Int = 7,
     val notificationTimeoutSec: Int = 7,
     val swipeToDismiss: Boolean = true,
     val swipeToSwitch: Boolean = true,
@@ -154,6 +165,5 @@ data class IslandConfig(
     val useAllowlistMode: Boolean = false,
     val blockedApps: Set<String> = emptySet(),
     val allowedApps: Set<String> = emptySet(),
-    // Priority order customization (higher index = lower priority)
     val prioritizeMediaOverNotifications: Boolean = true
 )

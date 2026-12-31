@@ -36,12 +36,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.krishna.zevu.ZevuApp
+import com.krishna.zevu.integrations.MediaSessionMonitor
 import com.krishna.zevu.overlay.IslandOverlayService
 import com.krishna.zevu.permissions.PermissionManager
 import com.krishna.zevu.ui.screens.AboutScreen
 import com.krishna.zevu.ui.screens.CustomizationStudioScreen
 import com.krishna.zevu.ui.screens.FeatureManagerScreen
 import com.krishna.zevu.ui.screens.HomeDashboardScreen
+import com.krishna.zevu.ui.screens.MediaDiagnosticsScreen
 import com.krishna.zevu.ui.screens.PerformanceCentreScreen
 import com.krishna.zevu.ui.screens.PermissionsCentreScreen
 import com.krishna.zevu.ui.screens.PrivacyCentreScreen
@@ -73,6 +75,18 @@ class MainActivity : ComponentActivity() {
             ZevuTheme {
                 ZevuMainScaffold()
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val perms = PermissionManager.check(this)
+        if (perms.notificationListenerGranted) {
+            MediaSessionMonitor.start(this)
+        }
+        val cfg = ZevuApp.instance.preferences.current()
+        if (cfg.enabled && perms.overlayGranted) {
+            IslandOverlayService.start(this)
         }
     }
 }
@@ -137,6 +151,7 @@ private fun ZevuMainScaffold() {
                 composable("performance") { PerformanceCentreScreen() }
                 composable("permissions") { PermissionsCentreScreen() }
                 composable("privacy") { PrivacyCentreScreen() }
+                composable("media_diagnostics") { MediaDiagnosticsScreen() }
                 composable("about") { AboutScreen() }
             }
         }

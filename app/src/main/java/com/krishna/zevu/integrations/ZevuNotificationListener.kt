@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
+import android.media.session.MediaSession
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
@@ -73,11 +74,22 @@ class ZevuNotificationListener : NotificationListenerService() {
         val category = notif.category ?: ""
         val template = extras.getString(Notification.EXTRA_TEMPLATE) ?: ""
 
-        // Let MediaSessionMonitor own media notifications cleanly
-        if (category == Notification.CATEGORY_TRANSPORT ||
+        // Extract MediaSession.Token directly for rock-solid live media detection across OEM skins
+        val mediaToken: MediaSession.Token? = extractMediaToken(extras)
+        val isMediaNotification = mediaToken != null ||
+            category == Notification.CATEGORY_TRANSPORT ||
             template.contains("MediaStyle", ignoreCase = true)
-        ) {
-            MediaSessionMonitor.rebind()
+        if (isMediaNotification) {
+            val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+            val rawArtist = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
+            val art = extractLargeIcon(notif)
+            MediaSessionMonitor.attachFromNotificationToken(
+                context = applicationContext,
+                token = mediaToken,
+                notifTitle = rawTitle,
+                notifArtist = rawArtist,
+                notifArt = art
+            )
             return
         }
 
@@ -160,6 +172,11 @@ class ZevuNotificationListener : NotificationListenerService() {
         val count = notif.number.coerceAtLeast(1)
         val dedupKey = if (type == EventType.MESSAGE) "msg:$pkg:$rawTitle" else sbn.key
 
+        val isDownload = hasProgress && (
+            rawTitle.contains("download", ignoreCase = true) ||
+                bodyText.contains("download", ignoreCase = true) ||
+                category == Notification.CATEGORY_PROGRESS
+            )
         val event = IslandEvent(
             id = sbn.key,
             dedupKey = dedupKey,
@@ -179,6 +196,7 @@ class ZevuNotificationListener : NotificationListenerService() {
             isIndeterminate = isIndet,
             isMissedCall = isMissedCall,
             isOngoingCall = isCall && isOngoing,
+            isDownload = isDownload,
             extraBadge = if (isMissedCall) "Missed" else if (count > 1) "$count" else "",
             artwork = largeBitmap,
             contentIntent = notif.contentIntent,
@@ -206,6 +224,17 @@ class ZevuNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
         EventHub.remove(sbn.key)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractMediaToken(extras: Bundle): MediaSession.Token? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
+            } else {
+                extras.getParcelable(Notification.EXTRA_MEDIA_SESSION)
+            }
+        }.getOrNull()
     }
 
     private fun extractActions(notif: Notification): List<IslandAction> {

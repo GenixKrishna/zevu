@@ -6,10 +6,12 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -25,30 +27,28 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.krishna.zevu.core.ClockFormatter
 import com.krishna.zevu.core.EventType
 import com.krishna.zevu.core.IslandConfig
 import com.krishna.zevu.core.IslandEvent
-import com.krishna.zevu.core.RustBridge
 import com.krishna.zevu.integrations.SystemEventMonitor
 import com.krishna.zevu.motion.AdaptiveFpsEngine
 import com.krishna.zevu.motion.SpringValue
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * Hardware-accelerated Dynamic Island overlay view for ZEVU.
+ * ZEVU v1.1.0 — Liquid Glass hardware-accelerated Dynamic Island overlay view.
  *
- * Features:
- * - Choreographer-synchronized spring motion driven by Rust core (`SpringValue`)
- * - Capsule-to-rounded-rectangle shape morphing & liquid stretch from spring velocity
- * - API 31+ RenderEffect blur-to-sharp content transition (zero overhead on older APIs)
- * - Subtle animated neon gradient border & restrained ambient glow
- * - Gestures: tap to expand/collapse, long-press to pin/toggle, swipe to dismiss/switch, optional drag
- * - Stops Choreographer callbacks immediately when settled (zero idle CPU drain)
+ * Key upgrades:
+ * - Intelligent content-aware expanded height (zero excess empty black space!)
+ * - Layered Liquid Glass surface: translucent AMOLED base, top specular glass sheen,
+ *   soft gradient edge illumination, ambient glow halo, and expanding radial ripple feedback
+ * - Live hardware 4-bar EqualizerView inside the collapsed pill while music plays
+ * - Device-aware 12h / 24h clock via `ClockFormatter`
+ * - Choreographer-synced Rust spring motion (stops completely when settled/idle)
  */
 class IslandWindowView(
     context: Context,
@@ -67,19 +67,27 @@ class IslandWindowView(
     private var screenWidthPx: Int = resources.displayMetrics.widthPixels
     private var screenHeightPx: Int = resources.displayMetrics.heightPixels
     private var isExpanded: Boolean = false
+    private var measuredExpandedHeightPx: Int = dp(180f)
 
-    // Spring-driven morph state (0f = collapsed pill, 1f = full island window)
+    // Spring-driven morph state
     private val expandSpring = SpringValue(0f)
-    private val widthSpring = SpringValue(dpF(132f))
+    private val widthSpring = SpringValue(dpF(136f))
     private val heightSpring = SpringValue(dpF(36f))
     private val radiusSpring = SpringValue(dpF(18f))
 
     // Paints
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pillRect = RectF()
     private val clipPath = Path()
+
+    // Touch liquid ripple state
+    private var rippleX = 0f
+    private var rippleY = 0f
+    private var rippleProgress = 1f // 1f = finished
 
     // Child containers
     private val collapsedContainer = LinearLayout(context).apply {
@@ -92,12 +100,11 @@ class IslandWindowView(
         alpha = 0f
     }
 
-    // Animation loop state
     private val mainHandler = Handler(Looper.getMainLooper())
     private var choreographerActive = false
     private var lastFrameNanos = 0L
-    private var glowPhase = 0f
     private var lastEventId: String? = null
+    private var breathPhase = 0f
 
     private val autoCollapseRunnable = Runnable {
         if (isExpanded && currentEvent?.type != EventType.CALL) {
@@ -124,36 +131,37 @@ class IslandWindowView(
             val r = radiusSpring.step(profile.stiffness * 1.05f, profile.dampingRatio, dtSec, 0.4f)
 
             val diag = fpsEngine.diagnostics.value
-            val tier = diag.effectTier
-            if (tier > 0 && !config.reducedMotion) {
-                glowPhase += dtSec * (if (isExpanded) 1.4f else 0.9f)
+            if (diag.effectTier > 0 && !config.reducedMotion) {
+                breathPhase += dtSec * 1.8f
+            }
+            if (rippleProgress < 1f) {
+                rippleProgress = (rippleProgress + dtSec * 3.1f).coerceAtMost(1f)
             }
 
-            // Apply container dimensions to host WindowManager only during transition
             val padGlow = glowMarginPx()
             val totalW = (w + padGlow * 2f).toInt().coerceAtLeast(dp(64f))
             val totalH = (h + padGlow * 2f).toInt().coerceAtLeast(dp(30f))
             onBoundsChanged(totalW, totalH, 0, 0)
 
-            // Crossfade + blur-to-sharp content transition
-            val collapsedAlpha = (1f - (e * 2.2f)).coerceIn(0f, 1f)
+            // Crossfade + subtle vertical slide + blur-to-sharp reveal
+            val collapsedAlpha = (1f - (e * 2.4f)).coerceIn(0f, 1f)
             collapsedContainer.alpha = collapsedAlpha
             collapsedContainer.visibility = if (collapsedAlpha > 0.02f) View.VISIBLE else View.GONE
 
-            val expandedAlpha = ((e - 0.18f) / 0.82f).coerceIn(0f, 1f)
+            val expandedAlpha = ((e - 0.16f) / 0.84f).coerceIn(0f, 1f)
             expandedContainer.alpha = expandedAlpha
             expandedContainer.visibility = if (expandedAlpha > 0.01f) View.VISIBLE else View.GONE
-            val scaleLerp = 0.92f + 0.08f * expandedAlpha
+            val scaleLerp = 0.94f + 0.06f * expandedAlpha
             expandedContainer.scaleX = scaleLerp
             expandedContainer.scaleY = scaleLerp
+            expandedContainer.translationY = (1f - expandedAlpha) * -dpF(8f)
 
-            // API 31+ RenderEffect blur transition synchronized with opacity
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 config.blurTransitions &&
                 !config.reducedMotion &&
                 diag.recommendedBlurScale > 0.05f
             ) {
-                val blurPx = ((1f - expandedAlpha) * 18f * diag.recommendedBlurScale).coerceIn(0f, 22f)
+                val blurPx = ((1f - expandedAlpha) * 16f * diag.recommendedBlurScale).coerceIn(0f, 20f)
                 expandedContainer.setRenderEffect(
                     if (blurPx > 0.8f && expandedContainer.visibility == View.VISIBLE) {
                         RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
@@ -166,7 +174,7 @@ class IslandWindowView(
             invalidate()
 
             val allSettled = expandSpring.isSettled && widthSpring.isSettled &&
-                heightSpring.isSettled && radiusSpring.isSettled
+                heightSpring.isSettled && radiusSpring.isSettled && rippleProgress >= 1f
             if (allSettled) {
                 choreographerActive = false
                 lastFrameNanos = 0L
@@ -180,7 +188,6 @@ class IslandWindowView(
         }
     }
 
-    // Touch / Gesture handling
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
@@ -191,18 +198,16 @@ class IslandWindowView(
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             if (config.hapticFeedback) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            triggerRipple(e.x, e.y)
             setExpanded(!isExpanded)
             return true
         }
 
         override fun onLongPress(e: MotionEvent) {
             if (config.hapticFeedback) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            triggerRipple(e.x, e.y)
             val ev = currentEvent
-            if (ev != null) {
-                onPinToggle(ev.id)
-            } else {
-                setExpanded(!isExpanded)
-            }
+            if (ev != null) onPinToggle(ev.id) else setExpanded(!isExpanded)
         }
 
         override fun onFling(
@@ -237,31 +242,29 @@ class IslandWindowView(
         clipToPadding = false
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
-        addView(
-            collapsedContainer,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-                gravity = Gravity.CENTER
-            }
-        )
-        addView(
-            expandedContainer,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-                gravity = Gravity.CENTER
-            }
-        )
+        addView(collapsedContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            gravity = Gravity.CENTER
+        })
+        addView(expandedContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            gravity = Gravity.CENTER
+        })
         rebuildCollapsedContent()
     }
 
     fun updateScreenSize(widthPx: Int, heightPx: Int) {
         screenWidthPx = widthPx.coerceAtLeast(320)
         screenHeightPx = heightPx.coerceAtLeast(480)
+        if (isExpanded) measureExpandedContent()
         retargetGeometry()
     }
 
     fun applyConfig(newConfig: IslandConfig) {
         config = newConfig
         rebuildCollapsedContent()
-        if (isExpanded) rebuildExpandedContent()
+        if (isExpanded) {
+            rebuildExpandedContent()
+            measureExpandedContent()
+        }
         retargetGeometry()
         invalidate()
     }
@@ -275,11 +278,10 @@ class IslandWindowView(
         rebuildCollapsedContent()
         if (isExpanded) {
             rebuildExpandedContent()
+            measureExpandedContent()
         } else if (event != null && event.id != prevId && (event.urgent || event.type == EventType.CHARGING)) {
-            // Brief subtle liquid pulse when urgent or charging event arrives
             val targetW = computeCollapsedWidthPx()
-            val boost = dpF(16f) * config.morphIntensity
-            widthSpring.snapTo(targetW + boost)
+            widthSpring.snapTo(targetW + dpF(16f) * config.morphIntensity)
             startChoreographer()
         }
         retargetGeometry()
@@ -294,6 +296,7 @@ class IslandWindowView(
 
         if (expanded) {
             rebuildExpandedContent()
+            measureExpandedContent()
             if (config.autoCollapseSec > 0 && currentEvent?.type != EventType.CALL) {
                 mainHandler.postDelayed(autoCollapseRunnable, config.autoCollapseSec * 1000L)
             }
@@ -301,21 +304,13 @@ class IslandWindowView(
         retargetGeometry()
     }
 
-    fun isCurrentlyExpanded(): Boolean = isExpanded
-
     fun release() {
         choreographerActive = false
         mainHandler.removeCallbacks(autoCollapseRunnable)
         Choreographer.getInstance().removeFrameCallback(frameCallback)
     }
 
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (isExpanded) {
-            // Allow interactive children (buttons, SeekBar, EditText) inside expanded panel to receive taps
-            return false
-        }
-        return true
-    }
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = !isExpanded
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         gestureDetector.onTouchEvent(event)
@@ -353,11 +348,17 @@ class IslandWindowView(
                     }
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                isDragging = false
-            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isDragging = false
         }
         return true
+    }
+
+    private fun triggerRipple(x: Float, y: Float) {
+        if (config.reducedMotion) return
+        rippleX = x
+        rippleY = y
+        rippleProgress = 0f
+        startChoreographer()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -365,12 +366,12 @@ class IslandWindowView(
         val w = widthSpring.value.coerceAtLeast(dpF(56f))
         val h = heightSpring.value.coerceAtLeast(dpF(28f))
 
-        // Liquid velocity stretch subtle feedback
+        // Organic liquid stretch proportional to spring velocity
         val stretch = if (!config.reducedMotion) {
-            (widthSpring.velocity / 5500f).coerceIn(-0.04f, 0.04f) * config.morphIntensity
+            (widthSpring.velocity / 5200f).coerceIn(-0.045f, 0.045f) * config.morphIntensity
         } else 0f
         val drawW = (w * (1f + stretch)).coerceAtLeast(dpF(52f))
-        val drawH = (h * (1f - stretch * 0.45f)).coerceAtLeast(dpF(26f))
+        val drawH = (h * (1f - stretch * 0.4f)).coerceAtLeast(dpF(26f))
         val left = (width - drawW) / 2f
         val top = pad.coerceAtMost((height - drawH).coerceAtLeast(0f))
         pillRect.set(left, top, left + drawW, top + drawH)
@@ -380,56 +381,85 @@ class IslandWindowView(
         val diag = fpsEngine.diagnostics.value
         val allowGlow = config.glowIntensity > 0.05f && diag.effectTier > 0 && !config.reducedMotion
 
-        // Restrained ambient glow behind the island
+        // 1. Restrained ambient glow halo
         if (allowGlow) {
-            val glowAlpha = ((if (isExpanded) 68 else 36) * config.glowIntensity * diag.recommendedBlurScale)
+            val breath = 0.92f + 0.08f * sin(breathPhase)
+            val glowAlpha = ((if (isExpanded) 72 else 40) * config.glowIntensity * diag.recommendedBlurScale * breath)
                 .toInt().coerceIn(0, 120)
             glowPaint.color = Color.argb(glowAlpha, Color.red(accent), Color.green(accent), Color.blue(accent))
-            val grow = dpF(if (isExpanded) 8f else 4f) * config.glowIntensity
+            val grow = dpF(if (isExpanded) 9f else 4.5f) * config.glowIntensity
             val glowRect = RectF(
-                pillRect.left - grow * 0.7f,
-                pillRect.top - grow * 0.45f,
-                pillRect.right + grow * 0.7f,
+                pillRect.left - grow * 0.65f,
+                pillRect.top - grow * 0.4f,
+                pillRect.right + grow * 0.65f,
                 pillRect.bottom + grow * 0.85f
             )
             canvas.drawRoundRect(glowRect, r + grow * 0.5f, r + grow * 0.5f, glowPaint)
         }
 
-        // Main AMOLED dark pill surface with configured transparency
+        // 2. Layered Liquid Glass base gradient
         val bgBase = config.bgColorHex.toInt()
-        val bgAlpha = (config.transparency.coerceIn(0.65f, 1f) * 255f).toInt()
-        bgPaint.color = Color.argb(bgAlpha, Color.red(bgBase), Color.green(bgBase), Color.blue(bgBase))
+        val bgAlpha = (config.transparency.coerceIn(0.68f, 1f) * 255f).toInt()
+        val topGlass = Color.argb(
+            bgAlpha,
+            min(255, Color.red(bgBase) + 14),
+            min(255, Color.green(bgBase) + 17),
+            min(255, Color.blue(bgBase) + 26)
+        )
+        val botGlass = Color.argb(bgAlpha, Color.red(bgBase), Color.green(bgBase), Color.blue(bgBase))
+        bgPaint.shader = LinearGradient(
+            pillRect.left, pillRect.top, pillRect.left, pillRect.bottom,
+            topGlass, botGlass, Shader.TileMode.CLAMP
+        )
         canvas.drawRoundRect(pillRect, r, r, bgPaint)
 
-        // Subtle neon gradient border
+        // 3. Top Liquid Glass specular inner highlight sheen
+        val sheenH = (drawH * 0.30f).coerceAtMost(dpF(54f))
+        sheenPaint.shader = LinearGradient(
+            pillRect.left, pillRect.top, pillRect.left, pillRect.top + sheenH,
+            Color.argb(if (isExpanded) 28 else 22, 255, 255, 255),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        clipPath.reset()
+        clipPath.addRoundRect(pillRect, r, r, Path.Direction.CW)
+        val save = canvas.save()
+        canvas.clipPath(clipPath)
+        canvas.drawRect(pillRect.left, pillRect.top, pillRect.right, pillRect.top + sheenH, sheenPaint)
+
+        // 4. Radial liquid ripple wave on interaction
+        if (rippleProgress < 1f) {
+            val maxR = max(drawW, drawH) * 0.85f
+            val curR = maxR * rippleProgress
+            val ripAlpha = ((1f - rippleProgress) * 75f).toInt().coerceIn(0, 75)
+            ripplePaint.shader = RadialGradient(
+                rippleX, rippleY, curR.coerceAtLeast(1f),
+                Color.argb(ripAlpha, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(rippleX, rippleY, curR, ripplePaint)
+        }
+        canvas.restoreToCount(save)
+
+        // 5. Fine gradient edge illumination (Violet → subtle White → Cyan)
         val strokePx = dpF(config.borderThicknessDp.coerceIn(0f, 2.5f))
         if (strokePx > 0.2f) {
             borderPaint.strokeWidth = strokePx
             val secondary = Color.parseColor("#36D9FF")
-            val edgeAlpha = (if (isExpanded) 185 else 110)
+            val edgeAlpha = if (isExpanded) 195 else 125
             borderPaint.shader = LinearGradient(
-                pillRect.left,
-                pillRect.top,
-                pillRect.right,
-                pillRect.bottom,
+                pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
                 intArrayOf(
                     Color.argb(edgeAlpha, Color.red(accent), Color.green(accent), Color.blue(accent)),
-                    Color.argb((edgeAlpha * 0.35f).toInt(), 255, 255, 255),
-                    Color.argb((edgeAlpha * 0.7f).toInt(), Color.red(secondary), Color.green(secondary), Color.blue(secondary))
+                    Color.argb((edgeAlpha * 0.42f).toInt(), 255, 255, 255),
+                    Color.argb((edgeAlpha * 0.78f).toInt(), Color.red(secondary), Color.green(secondary), Color.blue(secondary))
                 ),
                 floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(pillRect, r, r, borderPaint)
         }
-
-        // Clip child content cleanly to morphed capsule/rounded-rectangle shape
-        clipPath.reset()
-        clipPath.addRoundRect(pillRect, r, r, Path.Direction.CW)
-        val save = canvas.save()
-        canvas.clipPath(clipPath)
-        super.onDraw(canvas)
-        canvas.restoreToCount(save)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -446,26 +476,39 @@ class IslandWindowView(
         collapsedContainer.layout(cl, ct, cl + w, ct + h)
 
         val expW = computeExpandedWidthPx()
-        val expH = computeExpandedHeightPx()
+        val expH = measuredExpandedHeightPx
         val el = (cx - expW / 2).coerceAtLeast(0)
-        val et = pad
         expandedContainer.measure(
             MeasureSpec.makeMeasureSpec(expW, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(expH, MeasureSpec.EXACTLY)
         )
-        expandedContainer.layout(el, et, el + expW, et + expH)
+        expandedContainer.layout(el, pad, el + expW, pad + expH)
+    }
+
+    /**
+     * Measures expanded panel tightly around its real content (AT_MOST ceiling = ~35% screen height)
+     * so there is ZERO oversized empty black rectangle!
+     */
+    private fun measureExpandedContent() {
+        val expW = computeExpandedWidthPx()
+        val maxH = maxExpandedHeightCeilingPx()
+        expandedContainer.measure(
+            MeasureSpec.makeMeasureSpec(expW, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)
+        )
+        measuredExpandedHeightPx = expandedContainer.measuredHeight.coerceIn(dp(116f), maxH)
     }
 
     private fun retargetGeometry() {
         if (isExpanded) {
             expandSpring.retarget(1f)
             widthSpring.retarget(computeExpandedWidthPx().toFloat())
-            heightSpring.retarget(computeExpandedHeightPx().toFloat())
-            radiusSpring.retarget(dpF(config.cornerRadiusDp.coerceIn(18f, 38f)))
+            heightSpring.retarget(measuredExpandedHeightPx.toFloat())
+            radiusSpring.retarget(dpF(config.cornerRadiusDp.coerceIn(20f, 34f)))
         } else {
             expandSpring.retarget(0f)
             val cw = computeCollapsedWidthPx().toFloat()
-            val ch = dpF(config.pillHeightDp.coerceIn(28f, 48f))
+            val ch = dpF(config.pillHeightDp.coerceIn(30f, 46f))
             widthSpring.retarget(cw)
             heightSpring.retarget(ch)
             radiusSpring.retarget(ch / 2f)
@@ -483,49 +526,38 @@ class IslandWindowView(
 
     private fun computeCollapsedWidthPx(): Int {
         val ev = currentEvent
-        val base = dp(config.pillWidthDp.coerceIn(92f, 230f))
+        val base = dp(config.pillWidthDp.coerceIn(96f, 230f))
         val target = when (ev?.type) {
-            EventType.MEDIA -> dp(196f)
-            EventType.CALL -> dp(212f)
-            EventType.MESSAGE, EventType.NOTIFICATION -> dp(206f)
-            EventType.CHARGING -> dp(164f)
-            EventType.TIMER_ACTIVITY, EventType.ALARM_URGENT -> dp(168f)
-            EventType.SYSTEM_STATUS -> dp(164f)
+            EventType.MEDIA -> dp(204f)
+            EventType.CALL -> dp(216f)
+            EventType.MESSAGE, EventType.NOTIFICATION -> dp(210f)
+            EventType.CHARGING -> dp(168f)
+            EventType.TIMER_ACTIVITY, EventType.ALARM_URGENT -> dp(170f)
+            EventType.SYSTEM_STATUS -> dp(166f)
             else -> base
         }
-        return min(target, (screenWidthPx * 0.82f).toInt())
+        return min(target, (screenWidthPx * 0.84f).toInt())
     }
 
     private fun computeExpandedWidthPx(): Int {
         val isLandscape = screenWidthPx > screenHeightPx
-        val ratio = if (isLandscape) 0.56f else config.expandedWidthRatio.coerceIn(0.75f, 0.96f)
-        return (screenWidthPx * ratio).toInt().coerceIn(dp(260f), screenWidthPx - dp(16f))
+        val ratio = if (isLandscape) 0.56f else config.expandedWidthRatio.coerceIn(0.80f, 0.95f)
+        return (screenWidthPx * ratio).toInt().coerceIn(dp(280f), screenWidthPx - dp(16f))
     }
 
-    private fun computeExpandedHeightPx(): Int {
+    private fun maxExpandedHeightCeilingPx(): Int {
         val isLandscape = screenWidthPx > screenHeightPx
-        // Keep full island window within 25–35% usable screen area target
-        val evHeightRatio = when (currentEvent?.type) {
-            EventType.MEDIA -> 0.28f
-            EventType.MESSAGE, EventType.NOTIFICATION -> 0.30f
-            EventType.CALL -> 0.24f
-            EventType.CHARGING -> 0.20f
-            EventType.TIMER_ACTIVITY, EventType.ALARM_URGENT -> 0.24f
-            EventType.SYSTEM_STATUS -> 0.25f
-            else -> 0.27f
-        }
-        val blended = max(evHeightRatio, config.expandedHeightRatio.coerceIn(0.24f, 0.36f))
-        val targetPx = if (isLandscape) {
-            (screenHeightPx * 0.58f).toInt()
+        return if (isLandscape) {
+            (screenHeightPx * 0.68f).toInt()
         } else {
-            (screenHeightPx * blended).toInt()
+            // Respect 25–35% usable height ceiling — tight content-aware wrap inside this bound
+            (screenHeightPx * config.expandedHeightRatio.coerceIn(0.28f, 0.36f)).toInt()
+                .coerceAtLeast(dp(250f))
         }
-        return targetPx.coerceIn(dp(168f), (screenHeightPx * 0.42f).toInt())
     }
 
-    private fun glowMarginPx(): Int {
-        return if (config.glowIntensity > 0.05f && !config.reducedMotion) dp(12f) else dp(4f)
-    }
+    private fun glowMarginPx(): Int =
+        if (config.glowIntensity > 0.05f && !config.reducedMotion) dp(12f) else dp(4f)
 
     private fun rebuildCollapsedContent() {
         collapsedContainer.removeAllViews()
@@ -536,20 +568,18 @@ class IslandWindowView(
         if (ev == null) {
             if (config.showZevuMarkInIdle) {
                 collapsedContainer.addView(makeDot(accent, 7f))
-                collapsedContainer.addView(
-                    makeLabel("ZEVU", 11f, textPrimary, bold = true).apply {
-                        letterSpacing = 0.14f
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    }
-                )
+                collapsedContainer.addView(makeLabel("ZEVU", 11f, textPrimary, bold = true).apply {
+                    letterSpacing = 0.14f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
             } else {
                 collapsedContainer.addView(View(context).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                 })
             }
             if (config.showClockInIdle) {
-                val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                collapsedContainer.addView(makeLabel(now, 11f, Color.parseColor("#A0A7B5"), tabular = true))
+                val timeStr = ClockFormatter.formatTime(context, includePeriod = false)
+                collapsedContainer.addView(makeLabel(timeStr, 11f, Color.parseColor("#A0A7B5"), tabular = true))
             } else if (config.showBatteryInIdle) {
                 val batt = systemMonitor.snapshot.value.batteryPercent
                 collapsedContainer.addView(makeLabel("$batt%", 11f, Color.parseColor("#35E6A5"), tabular = true))
@@ -557,21 +587,14 @@ class IslandWindowView(
             return
         }
 
-        // Leading icon or artwork thumbnail
         if (ev.artwork != null) {
-            collapsedContainer.addView(
-                ImageView(context).apply {
-                    setImageBitmap(ev.artwork)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    clipToOutline = true
-                    layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)).apply {
-                        marginEnd = dp(8f)
-                    }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = dpF(99f)
-                    }
-                }
-            )
+            collapsedContainer.addView(ImageView(context).apply {
+                setImageBitmap(ev.artwork)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(8f) }
+                background = GradientDrawable().apply { cornerRadius = dpF(99f) }
+            })
         } else {
             collapsedContainer.addView(makeDot(accent, 8f))
         }
@@ -579,28 +602,31 @@ class IslandWindowView(
         val summary = when (ev.type) {
             EventType.MEDIA -> ev.title
             EventType.CHARGING -> "${ev.title} ${ev.batteryPercent ?: ""}%"
-            EventType.CALL -> ev.title
             EventType.TIMER_ACTIVITY -> ev.subtitle.ifBlank { ev.title }
             else -> ev.title
         }
-        collapsedContainer.addView(
-            makeLabel(summary, 11.5f, textPrimary, bold = true).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-        )
+        collapsedContainer.addView(makeLabel(summary, 11.5f, textPrimary, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
 
-        val trailing = when {
-            ev.type == EventType.MEDIA && ev.isPlaying -> "▂▆▄"
-            ev.extraBadge.isNotBlank() -> ev.extraBadge
-            totalEventCount > 1 -> "+${totalEventCount - 1}"
-            else -> ""
-        }
-        if (trailing.isNotBlank()) {
-            collapsedContainer.addView(
-                makeLabel(trailing, 10.5f, accent, bold = true, tabular = true).apply {
+        // Real animated equalizer in collapsed pill for active music!
+        if (ev.type == EventType.MEDIA) {
+            collapsedContainer.addView(EqualizerView(context).apply {
+                setBarColor(accent)
+                setPlaying(ev.isPlaying)
+                layoutParams = LinearLayout.LayoutParams(dp(18f), dp(14f)).apply { marginStart = dp(6f) }
+            })
+        } else {
+            val trailing = when {
+                ev.extraBadge.isNotBlank() -> ev.extraBadge
+                totalEventCount > 1 -> "+${totalEventCount - 1}"
+                else -> ""
+            }
+            if (trailing.isNotBlank()) {
+                collapsedContainer.addView(makeLabel(trailing, 10.5f, accent, bold = true, tabular = true).apply {
                     setPadding(dp(6f), 0, 0, 0)
-                }
-            )
+                })
+            }
         }
     }
 
@@ -623,13 +649,11 @@ class IslandWindowView(
     }
 
     private fun makeDot(color: Int, sizeDp: Float): View = View(context).apply {
-        background = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.OVAL
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
             setColor(color)
         }
-        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply {
-            marginEnd = dp(8f)
-        }
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { marginEnd = dp(8f) }
     }
 
     private fun makeLabel(
