@@ -132,6 +132,7 @@ class ZevuPreferences(context: Context) {
             put("enableSystemStatus", c.enableSystemStatus)
             put("privacyMode", c.privacyMode)
             put("hideSensitiveContent", c.hideSensitiveContent)
+            put("hideSenders", c.hideSenders)
             put("keepHistory", c.keepHistory)
             put("useAllowlistMode", c.useAllowlistMode)
             put("blockedApps", JSONArray(c.blockedApps.toList()))
@@ -204,6 +205,7 @@ class ZevuPreferences(context: Context) {
                 enableSystemStatus = o.optBoolean("enableSystemStatus", d.enableSystemStatus),
                 privacyMode = o.optBoolean("privacyMode", d.privacyMode),
                 hideSensitiveContent = o.optBoolean("hideSensitiveContent", d.hideSensitiveContent),
+                hideSenders = o.optBoolean("hideSenders", d.hideSenders),
                 keepHistory = o.optBoolean("keepHistory", d.keepHistory),
                 useAllowlistMode = o.optBoolean("useAllowlistMode", d.useAllowlistMode),
                 blockedApps = o.optJSONArray("blockedApps").toStringSet(),

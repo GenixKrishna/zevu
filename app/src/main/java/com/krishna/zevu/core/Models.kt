@@ -181,7 +181,9 @@ data class IslandConfig(
     val enableSystemStatus: Boolean = true,
     // Privacy & App Filter Mode (false = All Applications, true = Selected Applications only)
     val privacyMode: Boolean = false,
-    val hideSensitiveContent: Boolean = true,
+    // Default false so authorized WhatsApp/Instagram/Telegram/SMS previews are NOT unnecessarily redacted!
+    val hideSensitiveContent: Boolean = false,
+    val hideSenders: Boolean = false,
     val keepHistory: Boolean = true,
     val useAllowlistMode: Boolean = false,
     val blockedApps: Set<String> = emptySet(),

@@ -2,6 +2,20 @@
 
 All notable changes to **ZEVU** are documented in this file.
 
+## [3.0.0] — 2026-12-31
+
+### Fixed
+- **Notification Message Previews Unblocked**: Changed `hideSensitiveContent` default from `true` to `false` so WhatsApp, Instagram, Snapchat, Telegram, and SMS previews (which Android flags `VISIBILITY_PRIVATE`) are no longer redacted to `"Hidden by ZEVU Privacy Mode"` when unlocked and explicitly authorized. Added multi-message `MessagingStyle` (`EXTRA_MESSAGES`) and `InboxStyle` (`EXTRA_TEXT_LINES`) extraction plus opt-in `hideSenders` toggle.
+- **Lockscreen Overlay Visibility**: Added optional, zero-content-reading `ZevuAccessibilityOverlayService` (`TYPE_ACCESSIBILITY_OVERLAY`, `canRetrieveWindowContent="false"`, `canPerformGestures="false"`) so ZEVU floats cleanly above supported lockscreens on Android 10–16 (including iQOO / Funtouch OS) without duplicating the unlocked overlay or interfering with PIN/biometrics.
+- **Automatic Media Detection**: Added `AudioManager.AudioPlaybackCallback` as an honest, zero-polling fallback for apps playing audio without exposing a controllable `MediaSession` (never fabricating track metadata), and removed manual rescan UX emphasis.
+- **Optical Logo Safe-Zone**: Added balanced safe-zone padding inside `ic_zevu_brand_mark.xml` so the ZEVU geometric mark never clips inside the collapsed pill or launcher.
+- **GitHub Release Title Expansion Bug**: Fixed `.github/workflows/release.yml` to use `${{ github.ref_name }}` instead of shell `${GITHUB_REF_NAME}`.
+
+### Added
+- **Official Opt-In Call Integration (`ZevuInCallService`)**: Implements Android `InCallService` (active only if the user explicitly grants `RoleManager.ROLE_DIALER`; never silently hijacks dialer or auto-answers) with live call duration chronometer and fallback to authorized call notification actions.
+- **Lockscreen & Call Role Cards** inside Permissions Centre.
+- **Full Audit Report**: `docs/AUDIT_v3.0.0.md`.
+
 ## [2.0.0] — 2026-12-31
 
 ### Changed

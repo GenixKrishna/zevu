@@ -11,4 +11,5 @@
     <string name="upi_id">9389091301@fam</string>
     <string name="buy_coffee_title">Buy Me a Coffee</string>
     <string name="buy_coffee_subtitle">Enjoying ZEVU? Support its development with a coffee. Every contribution helps me build better experiences.</string>
+    <string name="accessibility_service_desc">Optional lockscreen overlay surface so ZEVU can float cleanly above supported lockscreens. ZEVU does NOT read screen content, capture text, or perform gestures.</string>
 </resources>

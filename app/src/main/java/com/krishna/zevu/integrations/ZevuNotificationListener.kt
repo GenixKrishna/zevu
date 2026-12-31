@@ -134,7 +134,15 @@ class ZevuNotificationListener : NotificationListenerService() {
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
         val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
         val senderFromMsg = extractMessagingSender(extras)
-        val bodyText = if (bigText.isNotEmpty()) bigText else rawText
+        val latestMsgText = extractLatestMessagingText(extras)
+        val inboxLines = extractInboxPreview(extras)
+        val bodyText = when {
+            latestMsgText.isNotEmpty() -> latestMsgText
+            bigText.isNotEmpty() -> bigText
+            rawText.isNotEmpty() -> rawText
+            inboxLines.isNotEmpty() -> inboxLines
+            else -> subText
+        }
 
         val isCall = category == Notification.CATEGORY_CALL
         val isAlarm = category == Notification.CATEGORY_ALARM
@@ -182,17 +190,20 @@ class ZevuNotificationListener : NotificationListenerService() {
             else -> ""
         }
 
+        // Only redact when user EXPLICITLY enabled ZEVU Privacy Mode or Hide Sensitive Alerts.
+        // Never silently strip WhatsApp/Instagram/Telegram/SMS previews just because visibility == VISIBILITY_PRIVATE!
         val isSensitive = cfg.privacyMode ||
             (cfg.hideSensitiveContent && notif.visibility == Notification.VISIBILITY_PRIVATE)
         val displayTitle = when {
+            cfg.hideSenders -> appName
             isSensitive && type == EventType.MESSAGE -> appName
+            senderName.isNotBlank() && type == EventType.MESSAGE -> senderName
             rawTitle.isNotBlank() -> rawTitle
             else -> appName
         }
         val displayBody = when {
             isSensitive -> "Hidden by ZEVU Privacy Mode"
             bodyText.isNotBlank() -> bodyText
-            subText.isNotBlank() -> subText
             else -> "New notification"
         }
 
@@ -277,6 +288,30 @@ class ZevuNotificationListener : NotificationListenerService() {
             MediaSessionMonitor.onMediaNotificationRemoved(pkg)
         }
         EventHub.remove(sbn.key)
+    }
+
+    private fun extractLatestMessagingText(extras: Bundle): String {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val arr: Array<out Parcelable>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+            } else {
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            }
+            if (arr.isNullOrEmpty()) return ""
+            // Join up to the last 2 messages for richer preview context
+            arr.takeLast(2).mapNotNull { item ->
+                val b = item as? Bundle ?: return@mapNotNull null
+                b.getCharSequence("text")?.toString()?.trim()?.takeIf { it.isNotBlank() }
+            }.joinToString("\n")
+        }.getOrDefault("")
+    }
+
+    private fun extractInboxPreview(extras: Bundle): String {
+        return runCatching {
+            val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) ?: return ""
+            lines.takeLast(2).mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotBlank() } }.joinToString("\n")
+        }.getOrDefault("")
     }
 
     private fun extractMessagingSender(extras: Bundle): String {
