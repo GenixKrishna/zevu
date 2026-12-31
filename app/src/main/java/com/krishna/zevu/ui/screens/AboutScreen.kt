@@ -138,7 +138,8 @@ fun AboutScreen() {
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "• v1.2.0 — Lockscreen Island, smart app-icon notifications, seconds clock, Weather & Festivals, new Z logo & launch animations\n" +
+                "• v2.0.0 — Complete reference-driven Dynamic Island UI redesign: modular MusicIsland hero, independent event capsules, MultiEvent split mode, stable WindowManager bounds & animated perimeter glow\n" +
+                    "• v1.2.0 — Lockscreen Island, smart app-icon notifications, seconds clock, Weather & Festivals, new Z logo & launch animations\n" +
                     "• v1.1.0 — Liquid Glass redesign, EXTRA_MEDIA_SESSION fix, Media Diagnostics\n" +
                     "• v1.0.0 — Initial Kotlin + Rust JNI Dynamic Island release",
                 fontSize = 11.5.sp, color = ZevuColors.TextSecondary, lineHeight = 16.5.sp

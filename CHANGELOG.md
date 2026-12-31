@@ -2,6 +2,19 @@
 
 All notable changes to **ZEVU** are documented in this file.
 
+## [2.0.0] — 2026-12-31
+
+### Changed
+- **Complete Reference-Driven Dynamic Island UI Redesign**: Replaced the single generic dashboard-style expanded panel with modular, independent UI components under `overlay/islands/`:
+  - `IslandDesignTokens` — Shared `#050508` / `#321B75` / `#9164FF` / `#B7A0FF` / `#46DFFF` / `#40E5A0` system.
+  - `CollapsedIsland` — Minimal floating pill (ZEVU mark + live seconds clock or micro event indicator; zero dashboard clutter).
+  - `MusicIsland` — Priority hero player with deep violet ambient glow, glowing electric purple perimeter border, large `72dp` rounded album artwork with real app badge, animated waveform, SeekBar, and spacious Prev / Play-Pause / Next (+ real Shuffle/Repeat) controls.
+  - `EventCapsules` — Uniquely proportioned floating capsules for Timer (blue), Stopwatch (emerald), Incoming/Ongoing Call (green/red), Charging (emerald), Screen Recording (red waveform), File Transfer/Download (cyan), Notifications/Messages (real app icon + sender + attachment preview), System Status/Torch, and compact Contextual Info (Date / Weather / Special Days only when tapped).
+  - `MultiEventIsland` — Split dual-pill switcher bar when 2+ events are active simultaneously.
+- **Stable WindowManager Bounds**: Eliminated per-frame `updateViewLayout()` resizing during animations; bounds update once on expand and once after collapse settles.
+- **Animated Gradient Perimeter Sweep**: Hardware-accelerated rotating `SweepGradient` border illumination (stops cleanly when idle, screen-off, or Battery Saver).
+- **Live Capsule Preview Triggers**: Added 1-tap Timer, Charging, Transfer, and Recording live preview buttons inside Home Dashboard.
+
 ## [1.2.0] — 2026-12-31
 
 ### Added

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -196,28 +197,28 @@ fun LiveIslandPreview(
         config.animationSpeed.coerceIn(0.6f, 1.6f)
     val damping = if (config.reducedMotion) Spring.DampingRatioNoBouncy else Spring.DampingRatioLowBouncy
 
-    val targetW = if (expanded) 300.dp else config.pillWidthDp.coerceIn(112f, 220f).dp
-    val targetH = if (expanded) 136.dp else config.pillHeightDp.coerceIn(32f, 46f).dp
-    val targetR = if (expanded) config.cornerRadiusDp.coerceIn(18f, 34f).dp else (targetH / 2)
+    val targetW = if (expanded) 316.dp else config.pillWidthDp.coerceIn(136f, 200f).dp
+    val targetH = if (expanded) 168.dp else config.pillHeightDp.coerceIn(32f, 44f).dp
+    val targetR = if (expanded) 34.dp else (targetH / 2)
 
     val animW by animateDpAsState(targetW, spring(damping, stiffness), label = "pw")
     val animH by animateDpAsState(targetH, spring(damping, stiffness), label = "ph")
     val animR by animateDpAsState(targetR, spring(damping, stiffness), label = "pr")
 
-    val accent = Color(config.accentColorHex)
-    val bg = Color(config.bgColorHex).copy(alpha = config.transparency.coerceIn(0.7f, 1f))
+    val accent = Color(0xFF9164FF)
+    val bgBrush = if (expanded) {
+        Brush.linearGradient(listOf(Color(0xFF28165A), Color(0xFF0D0820), Color(0xFF050508)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFF14151E), Color(0xFF050508)))
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0E111A), Color(0xFF07090E))
-                )
-            )
-            .border(1.dp, Color.White.copy(0.08f), RoundedCornerShape(24.dp))
-            .padding(vertical = 22.dp, horizontal = 14.dp),
+            .background(Brush.verticalGradient(listOf(Color(0xFF0D0B18), Color(0xFF050508))))
+            .border(1.dp, accent.copy(0.22f), RoundedCornerShape(24.dp))
+            .padding(vertical = 22.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -225,19 +226,20 @@ fun LiveIslandPreview(
                 .width(animW)
                 .height(animH)
                 .clip(RoundedCornerShape(animR))
-                .background(bg)
+                .background(bgBrush)
                 .border(
-                    width = config.borderThicknessDp.coerceIn(0.5f, 2.2f).dp,
+                    width = if (expanded) 1.4.dp else 1.dp,
                     brush = Brush.linearGradient(
                         listOf(
-                            accent.copy(alpha = 0.85f),
-                            ZevuColors.Cyan.copy(alpha = 0.55f)
+                            accent.copy(alpha = 0.92f),
+                            Color(0xFFB7A0FF).copy(alpha = 0.65f),
+                            Color(0xFF46DFFF).copy(alpha = 0.48f)
                         )
                     ),
                     shape = RoundedCornerShape(animR)
                 )
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = if (expanded) Alignment.TopStart else Alignment.Center
         ) {
             if (!expanded) {
@@ -255,70 +257,77 @@ fun LiveIslandPreview(
                         )
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            text = if (config.showZevuMarkInIdle) "ZEVU" else "Active",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(config.textColorHex),
-                            letterSpacing = 1.2.sp
+                            text = "ZEVU",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF8F8FC),
+                            letterSpacing = 1.6.sp
                         )
                     }
                     Text(
-                        text = "▂▆▄",
-                        fontSize = 10.sp,
-                        color = accent
+                        text = "10:45:08",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFA7A9B8),
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             } else {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "LIVE PREVIEW",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accent,
-                            letterSpacing = 1.sp
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF9164FF), Color(0xFF46DFFF))))
                         )
-                        Text(
-                            text = "Tap to collapse",
-                            fontSize = 10.sp,
-                            color = ZevuColors.TextSecondary
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Music Island", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF8F8FC))
+                            Text("Deep Violet · Glass", fontSize = 12.sp, color = Color(0xFFB7A0FF))
+                        }
+                        Text("▂▆▄█", fontSize = 12.sp, color = Color(0xFF9164FF))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(0.14f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.58f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFF9164FF), Color(0xFFB7A0FF))))
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "ZEVU Dynamic Island",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(config.textColorHex),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Morphing · Spring Physics · Adaptive Hz",
-                        fontSize = 11.5.sp,
-                        color = ZevuColors.TextSecondary
-                    )
-                    Spacer(Modifier.weight(1f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Made by Krishna",
-                            fontSize = 9.5.sp,
-                            color = ZevuColors.TextSecondary.copy(alpha = 0.72f)
-                        )
+                        Text("⏮", fontSize = 16.sp, color = Color(0xFFF8F8FC))
+                        Spacer(Modifier.width(24.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF9164FF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("❚❚", fontSize = 12.sp, color = Color(0xFF050508), fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(24.dp))
+                        Text("⏭", fontSize = 16.sp, color = Color(0xFFF8F8FC))
                     }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = if (expanded) "Tap pill to test collapse spring" else "Tap pill to test expand morph",
+            text = if (expanded) "Tap pill to preview CollapsedIsland" else "Tap pill to preview MusicIsland hero layout",
             fontSize = 11.5.sp,
             color = ZevuColors.TextSecondary
         )

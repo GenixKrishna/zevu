@@ -199,65 +199,84 @@ fun HomeDashboardScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        // Quick Test / Live Actions
+        // Quick Test / Live Island Capsule Previews
         GlassCard {
             Text(
-                "Quick Island Actions",
+                "Test Island Capsules Live",
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = ZevuColors.TextPrimary
             )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Trigger real floating capsules on your screen to verify each redesigned layout.",
+                fontSize = 11.5.sp,
+                color = ZevuColors.TextSecondary
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         if (!perms.overlayGranted) {
                             Toast.makeText(context, "Enable overlay permission first", Toast.LENGTH_SHORT).show()
-                            onNavigate("permissions")
-                            return@Button
+                            onNavigate("permissions"); return@Button
                         }
                         if (!overlayRunning) IslandOverlayService.start(context)
-                        TimerEngine.startCountdownSeconds(60, "Quick 1m Timer")
-                        Toast.makeText(context, "Started 1m timer on Island", Toast.LENGTH_SHORT).show()
+                        TimerEngine.startCountdownSeconds(60, "Timer")
                     },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ZevuColors.Violet,
-                        contentColor = ZevuColors.Background
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3D9BFF), contentColor = ZevuColors.Background)
                 ) {
                     Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("1m Timer", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Timer", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = {
+                        if (!overlayRunning && perms.overlayGranted) IslandOverlayService.start(context)
                         EventHub.post(
                             IslandEvent(
-                                id = "zevu_preview_alert",
-                                dedupKey = "zevu_preview_alert",
-                                type = EventType.NOTIFICATION,
-                                title = "ZEVU Island Ready",
-                                subtitle = "Preview",
-                                body = "Tap the island above to expand · Swipe up to dismiss.",
-                                appName = "ZEVU",
-                                accentHex = 0xFF36D9FF,
-                                ttlMs = 6000L
+                                id = "zevu_preview_charge", dedupKey = "zevu_preview_charge",
+                                type = EventType.CHARGING, title = "Charging", body = "Preview · Fast Charge",
+                                batteryPercent = 82, isCharging = true, progress = 0.82f,
+                                accentHex = 0xFF40E5A0, ttlMs = 6000L
                             )
                         )
-                        if (!overlayRunning && perms.overlayGranted) IslandOverlayService.start(context)
                     },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pulse Alert", fontSize = 12.5.sp)
-                }
+                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                ) { Text("Charging", fontSize = 12.sp) }
+            }
+            Spacer(Modifier.height(7.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (!overlayRunning && perms.overlayGranted) IslandOverlayService.start(context)
+                        EventHub.post(
+                            IslandEvent(
+                                id = "zevu_preview_transfer", dedupKey = "zevu_preview_transfer",
+                                type = EventType.TIMER_ACTIVITY, title = "File Transfer",
+                                body = "ZEVU_backup.zip", appName = "Files",
+                                progress = 0.68f, isDownload = true, accentHex = 0xFF46DFFF, ttlMs = 7000L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                ) { Text("Transfer", fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = {
+                        if (!overlayRunning && perms.overlayGranted) IslandOverlayService.start(context)
+                        EventHub.post(
+                            IslandEvent(
+                                id = "zevu_preview_rec", dedupKey = "zevu_preview_rec",
+                                type = EventType.TIMER_ACTIVITY, title = "Screen Recording",
+                                subtitle = "00:18", extraBadge = "REC",
+                                accentHex = 0xFFFF4F6D, ttlMs = 7000L
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)
+                ) { Text("Recording", fontSize = 12.sp) }
             }
         }
 

@@ -153,13 +153,16 @@ class ZevuNotificationListener : NotificationListenerService() {
                 bodyText.contains("download", true) ||
                 category == Notification.CATEGORY_PROGRESS
             )
+        val isRecording = rawTitle.contains("screen record", true) ||
+            bodyText.contains("recording screen", true) ||
+            rawTitle.contains("recording", true) && (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0
         val isScreenshot = rawTitle.contains("screenshot", true) || bodyText.contains("screenshot", true)
 
         val type = when {
             isCall || isMissedCall -> EventType.CALL
             isAlarm -> EventType.ALARM_URGENT
             isMessage -> EventType.MESSAGE
-            hasProgress || isScreenshot -> EventType.TIMER_ACTIVITY
+            isRecording || hasProgress || isScreenshot -> EventType.TIMER_ACTIVITY
             else -> EventType.NOTIFICATION
         }
 
@@ -243,7 +246,7 @@ class ZevuNotificationListener : NotificationListenerService() {
             isMissedCall = isMissedCall,
             isOngoingCall = isCall && isOngoing,
             isDownload = isDownload,
-            extraBadge = if (isMissedCall) "Missed" else if (count > 1) "$count" else "",
+            extraBadge = if (isRecording) "REC" else if (isMissedCall) "Missed" else if (count > 1) "$count" else "",
             artwork = largeBitmap,
             appIcon = appIcon,
             attachmentBitmap = attachmentBitmap,

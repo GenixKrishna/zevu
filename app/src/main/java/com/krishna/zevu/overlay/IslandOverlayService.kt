@@ -271,8 +271,12 @@ class IslandOverlayService : Service() {
             }
         }
         scope.launch {
-            combine(EventHub.activeEvent, EventHub.allEvents) { active, all -> active to all.size }
-                .collect { (active, count) -> islandView?.showEvent(active, count) }
+            combine(EventHub.activeEvent, EventHub.allEvents) { active, all ->
+                val secondary = all.firstOrNull { it.id != active?.id }
+                Triple(active, all.size, secondary)
+            }.collect { (active, count, secondary) ->
+                islandView?.showEvent(active, count, secondary)
+            }
         }
         scope.launch {
             lockscreenMonitor.state.collect { screen ->
