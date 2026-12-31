@@ -17,10 +17,17 @@ enum class EventType(val rustCode: Int, val label: String, val accentHex: Long) 
 }
 
 enum class PerformanceProfile(val code: Int, val title: String, val description: String) {
-    ULTRA_SMOOTH(0, "Ultra Smooth", "Targets active display refresh rate with full spring physics & blur."),
-    BALANCED(1, "Balanced", "Adaptive workload with tuned visual effects for smooth daily use."),
-    BATTERY_SAVER(2, "Battery Saver", "Disables idle animation & heavy blur to minimize background usage."),
-    CUSTOM(3, "Custom", "Define your own animation complexity, preferred FPS cap & effects.")
+    ULTRA_SMOOTH(0, "Smooth", "Targets active display refresh rate with full liquid glass & blur."),
+    BALANCED(1, "Balanced", "Adaptive frame pacing (up to 60–90 Hz) tuned for daily efficiency."),
+    BATTERY_SAVER(2, "Battery Saver", "Stops idle animation & disables heavy blur to maximize battery."),
+    CUSTOM(3, "Custom", "Define your own target FPS cap and visual complexity.")
+}
+
+enum class LockscreenPrivacyMode(val id: String, val title: String, val description: String) {
+    FULL("full", "Full Preview", "Show sender, title, and message preview on lockscreen."),
+    SENDER_ONLY("sender", "Sender Only", "Show app icon and sender name; hide message text."),
+    ICON_ONLY("icon", "Icon Only", "Show only the app icon and notification badge."),
+    HIDE_ALL("hide", "Hide Sensitive", "Hide all private notification content on lockscreen.")
 }
 
 enum class IslandThemePreset(
@@ -61,9 +68,11 @@ data class IslandEvent(
     val title: String,
     val subtitle: String = "",
     val body: String = "",
+    val senderName: String = "",
     val appName: String = "",
     val packageName: String = "",
     val accentHex: Long = type.accentHex,
+    val dominantColorHex: Long? = null,
     val timestampMs: Long = System.currentTimeMillis(),
     val ttlMs: Long = 0L,
     val pinned: Boolean = false,
@@ -90,6 +99,8 @@ data class IslandEvent(
     val isStopwatch: Boolean = false,
     val extraBadge: String = "",
     val artwork: Bitmap? = null,
+    val appIcon: Bitmap? = null,
+    val attachmentBitmap: Bitmap? = null,
     val contentIntent: PendingIntent? = null,
     val actions: List<IslandAction> = emptyList()
 )
@@ -107,30 +118,40 @@ data class NotificationHistoryItem(
 data class IslandConfig(
     val enabled: Boolean = true,
     val startOnBoot: Boolean = true,
+    val onboardingCompleted: Boolean = false,
+    // Lockscreen
+    val lockscreenEnabled: Boolean = true,
+    val lockscreenPrivacyMode: LockscreenPrivacyMode = LockscreenPrivacyMode.SENDER_ONLY,
     // Position
     val horizontalAlign: Float = 0f,
     val verticalOffsetDp: Float = 6f,
     // Size
-    val pillWidthDp: Float = 136f,
+    val pillWidthDp: Float = 152f,
     val pillHeightDp: Float = 36f,
     val expandedWidthRatio: Float = 0.92f,
-    val expandedHeightRatio: Float = 0.30f, // Max ceiling ratio for content-aware layout (25-35%)
+    val expandedHeightRatio: Float = 0.34f,
     val cornerRadiusDp: Float = 28f,
-    val contentPaddingDp: Float = 16f,
-    // Appearance / Glass
+    val contentPaddingDp: Float = 15f,
+    // Appearance / Liquid Glass
     val themePresetId: String = IslandThemePreset.ORIGINAL_ZEVU.id,
     val bgColorHex: Long = 0xFF050608,
     val textColorHex: Long = 0xFFF5F7FF,
     val accentColorHex: Long = 0xFFA78BFA,
-    val transparency: Float = 0.92f,
-    val blurIntensity: Float = 0.75f,
-    val glowIntensity: Float = 0.60f,
+    val transparency: Float = 0.90f,
+    val blurIntensity: Float = 0.78f,
+    val glowIntensity: Float = 0.62f,
     val borderThicknessDp: Float = 1.0f,
-    val shadowIntensity: Float = 0.55f,
-    // Idle display
+    val shadowIntensity: Float = 0.58f,
+    // Idle Clock display
     val showClockInIdle: Boolean = true,
+    val showSecondsInClock: Boolean = true,
     val showBatteryInIdle: Boolean = false,
     val showZevuMarkInIdle: Boolean = true,
+    // Smart Dashboard
+    val weatherEnabled: Boolean = false,
+    val weatherCity: String = "New Delhi",
+    val weatherUseLocation: Boolean = false,
+    val specialDaysEnabled: Boolean = true,
     // Motion
     val springIntensity: Float = 1.0f,
     val animationSpeed: Float = 1.0f,
@@ -139,7 +160,7 @@ data class IslandConfig(
     val eventSpecificMotion: Boolean = true,
     val reducedMotion: Boolean = false,
     // Behaviour
-    val autoCollapseSec: Int = 7,
+    val autoCollapseSec: Int = 8,
     val notificationTimeoutSec: Int = 7,
     val swipeToDismiss: Boolean = true,
     val swipeToSwitch: Boolean = true,
@@ -158,7 +179,7 @@ data class IslandConfig(
     val enableMessages: Boolean = true,
     val enableTimers: Boolean = true,
     val enableSystemStatus: Boolean = true,
-    // Privacy
+    // Privacy & App Filter Mode (false = All Applications, true = Selected Applications only)
     val privacyMode: Boolean = false,
     val hideSensitiveContent: Boolean = true,
     val keepHistory: Boolean = true,

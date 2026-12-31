@@ -15,10 +15,12 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.LruCache
 import com.krishna.zevu.ZevuApp
+import com.krishna.zevu.core.AppIconCache
 import com.krishna.zevu.core.EventHub
 import com.krishna.zevu.core.EventType
 import com.krishna.zevu.core.IslandEvent
 import com.krishna.zevu.core.MediaCustomControl
+import com.krishna.zevu.core.PaletteExtractor
 import com.krishna.zevu.permissions.PermissionManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,17 +44,21 @@ data class MediaDiagnostics(
     val lastError: String = "None"
 )
 
+private data class SessionFallback(
+    val title: String? = null,
+    val artist: String? = null,
+    val artwork: Bitmap? = null
+)
+
 /**
  * Monitors active Android MediaSessions across Spotify, YouTube Music, browsers,
  * and any compatible player.
  *
- * Reliability upgrades (v1.1.0):
- * - Combines `MediaSessionManager.getActiveSessions()` WITH direct `Notification.EXTRA_MEDIA_SESSION`
- *   token attachment so playback is detected even on OEM skins (e.g., iQOO/Funtouch OS) where
- *   `getActiveSessions()` can lag or omit newly started sessions.
- * - Falls back to notification large-icon artwork when `MediaMetadata` omits a bitmap.
- * - Supports real custom shuffle/repeat transport actions exposed by the player.
- * - Exposes live `diagnostics` StateFlow for the in-app Media Diagnostics screen.
+ * v1.2.0 reliability fixes (preserving working playback detection & controls):
+ * - Session-scoped fallback map (`sessionFallbacks[pkg]`) so switching players never leaks stale data.
+ * - Clean stale event removal when a media notification is removed or session disconnects.
+ * - Dominant artwork color extraction via `PaletteExtractor` for ambient music glow.
+ * - Real app icon attached via `AppIconCache`.
  */
 object MediaSessionMonitor {
     private const val TAG = "ZevuMediaMonitor"
@@ -61,13 +67,12 @@ object MediaSessionMonitor {
     private var appContext: Context? = null
     private var sessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
-    private var fallbackArtwork: Bitmap? = null
-    private var fallbackTitle: String? = null
-    private var fallbackArtist: String? = null
+    private val sessionFallbacks = HashMap<String, SessionFallback>()
     private var lastSourceMethod: String = "None"
     private var tokenFallbackHits: Int = 0
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val artworkCache = LruCache<String, Bitmap>(8)
+    private val artworkCache = LruCache<String, Bitmap>(10)
+    private val paletteCache = LruCache<String, Long>(10)
     private var isStarted = false
 
     private val _diagnostics = MutableStateFlow(MediaDiagnostics())
@@ -95,6 +100,13 @@ object MediaSessionMonitor {
         updateDiagnostics { copy(activeSessionCount = list.size, lastError = "None") }
         if (list.isNotEmpty()) {
             pickActiveController(list, source = "MediaSessionManager")
+        } else {
+            detachController()
+            EventHub.setMediaActive(false)
+            EventHub.remove(MEDIA_EVENT_ID)
+            updateDiagnostics {
+                copy(boundPackage = "None", boundAppName = "None", playbackStateLabel = "Idle")
+            }
         }
     }
 
@@ -102,8 +114,12 @@ object MediaSessionMonitor {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publishFromController()
         override fun onMetadataChanged(metadata: MediaMetadata?) = publishFromController()
         override fun onSessionDestroyed() {
-            Log.d(TAG, "Active MediaController destroyed")
+            val deadPkg = activeController?.packageName
+            if (deadPkg != null) sessionFallbacks.remove(deadPkg)
+            Log.d(TAG, "Active MediaController destroyed ($deadPkg)")
             detachController()
+            EventHub.setMediaActive(false)
+            EventHub.remove(MEDIA_EVENT_ID)
             rebind()
         }
     }
@@ -114,10 +130,7 @@ object MediaSessionMonitor {
         updateDiagnostics { copy(permissionGranted = granted) }
         if (!granted) {
             updateDiagnostics {
-                copy(
-                    listenerRegistered = false,
-                    lastError = "Notification & Media Access not granted"
-                )
+                copy(listenerRegistered = false, lastError = "Notification & Media Access not granted")
             }
             return
         }
@@ -132,11 +145,7 @@ object MediaSessionMonitor {
             isStarted = true
             val list = sessionManager?.getActiveSessions(listenerComponent).orEmpty()
             updateDiagnostics {
-                copy(
-                    listenerRegistered = true,
-                    activeSessionCount = list.size,
-                    lastError = "None"
-                )
+                copy(listenerRegistered = true, activeSessionCount = list.size, lastError = "None")
             }
             if (list.isNotEmpty()) {
                 pickActiveController(list, source = "MediaSessionManager")
@@ -186,20 +195,26 @@ object MediaSessionMonitor {
     }
 
     /**
-     * Called directly by `ZevuNotificationListener` whenever a `MediaStyle` or `CATEGORY_TRANSPORT`
-     * notification is posted. Guarantees live detection even if `getActiveSessions()` lags or omits it.
+     * Attaches a `MediaController` directly from a `MediaStyle` notification token
+     * and stores fallback metadata **per package** (never leaking stale data across players).
      */
     fun attachFromNotificationToken(
         context: Context,
+        sourcePackage: String,
         token: MediaSession.Token?,
         notifTitle: String?,
         notifArtist: String?,
         notifArt: Bitmap?
     ) {
         appContext = context.applicationContext
-        if (!notifTitle.isNullOrBlank()) fallbackTitle = notifTitle
-        if (!notifArtist.isNullOrBlank()) fallbackArtist = notifArtist
-        if (notifArt != null) fallbackArtwork = notifArt
+        if (sourcePackage.isNotBlank()) {
+            val prev = sessionFallbacks[sourcePackage]
+            sessionFallbacks[sourcePackage] = SessionFallback(
+                title = notifTitle?.takeIf { it.isNotBlank() } ?: prev?.title,
+                artist = notifArtist?.takeIf { it.isNotBlank() } ?: prev?.artist,
+                artwork = notifArt ?: prev?.artwork
+            )
+        }
 
         if (token == null) {
             rebind()
@@ -215,7 +230,6 @@ object MediaSessionMonitor {
                 publishFromController()
                 return
             }
-            // Prefer keeping an actively playing controller unless this new token is playing
             val currentPlaying = isPlayableActive(activeController?.playbackState?.state)
             val newPlaying = isPlayableActive(ctrl.playbackState?.state)
             if (currentPlaying && !newPlaying) return
@@ -233,14 +247,28 @@ object MediaSessionMonitor {
         }
     }
 
+    /** Called when a media notification is removed from Android's shade. */
+    fun onMediaNotificationRemoved(pkg: String) {
+        sessionFallbacks.remove(pkg)
+        if (activeController?.packageName == pkg) {
+            val state = activeController?.playbackState?.state
+            if (!isActivelyMoving(state)) {
+                detachController()
+                EventHub.setMediaActive(false)
+                EventHub.remove(MEDIA_EVENT_ID)
+                updateDiagnostics {
+                    copy(boundPackage = "None", boundAppName = "None", playbackStateLabel = "Idle")
+                }
+            }
+        }
+    }
+
     fun stop() {
         mainHandler.removeCallbacks(progressRunnable)
         detachController()
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         isStarted = false
-        fallbackArtwork = null
-        fallbackTitle = null
-        fallbackArtist = null
+        sessionFallbacks.clear()
         EventHub.setMediaActive(false)
         EventHub.remove(MEDIA_EVENT_ID)
         updateDiagnostics {
@@ -258,11 +286,8 @@ object MediaSessionMonitor {
         val ctrl = activeController ?: return
         val state = ctrl.playbackState?.state
         runCatching {
-            if (isActivelyMoving(state)) {
-                ctrl.transportControls.pause()
-            } else {
-                ctrl.transportControls.play()
-            }
+            if (isActivelyMoving(state)) ctrl.transportControls.pause()
+            else ctrl.transportControls.play()
         }
     }
 
@@ -338,12 +363,14 @@ object MediaSessionMonitor {
         val buffering = stateCode == PlaybackState.STATE_BUFFERING || stateCode == PlaybackState.STATE_CONNECTING
         val stateLabel = playbackStateName(stateCode)
 
+        val pkg = ctrl.packageName
+        val fb = sessionFallbacks[pkg]
         val meta = ctrl.metadata
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?.takeIf { it.isNotBlank() }
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
             ?.takeIf { it.isNotBlank() }
-            ?: fallbackTitle?.takeIf { it.isNotBlank() }
+            ?: fb?.title?.takeIf { it.isNotBlank() }
             ?: "Playing Media"
         val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?.takeIf { it.isNotBlank() }
@@ -351,10 +378,10 @@ object MediaSessionMonitor {
             ?.takeIf { it.isNotBlank() }
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM)
             ?.takeIf { it.isNotBlank() }
-            ?: fallbackArtist?.takeIf { it.isNotBlank() }
-            ?: resolveAppName(ctx, ctrl.packageName)
+            ?: fb?.artist?.takeIf { it.isNotBlank() }
+            ?: resolveAppName(ctx, pkg)
 
-        val appName = resolveAppName(ctx, ctrl.packageName)
+        val appName = resolveAppName(ctx, pkg)
         val actionsMask = state?.actions ?: 0L
         val canSeek = (actionsMask and PlaybackState.ACTION_SEEK_TO) != 0L
         val customActions = state?.customActions.orEmpty()
@@ -374,15 +401,19 @@ object MediaSessionMonitor {
         val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: fallbackArtwork
-        val artKey = "${ctrl.packageName}:$title:$artist"
+            ?: fb?.artwork
+        val artKey = "$pkg:$title:$artist"
         val cachedArt = artworkCache.get(artKey) ?: rawArt?.let { bmp ->
-            scaleDown(bmp, 224).also { artworkCache.put(artKey, it) }
+            scaleDown(bmp, 256).also { artworkCache.put(artKey, it) }
         }
+        val dominantAccent = paletteCache.get(artKey) ?: PaletteExtractor.extractAccentHex(cachedArt, 0xFFA78BFAL).also {
+            paletteCache.put(artKey, it)
+        }
+        val appIcon = AppIconCache.getAppIcon(ctx, pkg, 72)
 
         updateDiagnostics {
             copy(
-                boundPackage = ctrl.packageName,
+                boundPackage = pkg,
                 boundAppName = appName,
                 sourceMethod = lastSourceMethod,
                 playbackStateLabel = stateLabel,
@@ -396,14 +427,16 @@ object MediaSessionMonitor {
             )
         }
 
-        if (!playing && !paused && !buffering && stateCode != PlaybackState.STATE_STOPPED) {
+        if (stateCode == PlaybackState.STATE_STOPPED || stateCode == PlaybackState.STATE_NONE) {
             mainHandler.removeCallbacks(progressRunnable)
+            if (stateCode == PlaybackState.STATE_STOPPED) {
+                EventHub.setMediaActive(false)
+                EventHub.remove(MEDIA_EVENT_ID)
+            }
             return
         }
-        if (stateCode == PlaybackState.STATE_STOPPED) {
+        if (!playing && !paused && !buffering) {
             mainHandler.removeCallbacks(progressRunnable)
-            EventHub.setMediaActive(false)
-            EventHub.remove(MEDIA_EVENT_ID)
             return
         }
 
@@ -416,8 +449,9 @@ object MediaSessionMonitor {
                 title = title,
                 subtitle = artist,
                 appName = appName,
-                packageName = ctrl.packageName,
-                accentHex = 0xFFA78BFA,
+                packageName = pkg,
+                accentHex = dominantAccent,
+                dominantColorHex = dominantAccent,
                 progress = progress,
                 isPlaying = playing,
                 positionMs = posMs,
@@ -426,6 +460,7 @@ object MediaSessionMonitor {
                 shuffleAction = shuffleCtrl,
                 repeatAction = repeatCtrl,
                 artwork = cachedArt,
+                appIcon = appIcon,
                 contentIntent = ctrl.sessionActivity,
                 ttlMs = if (paused) 180_000L else 0L
             ),
@@ -468,9 +503,12 @@ object MediaSessionMonitor {
         val maxSide = maxOf(src.width, src.height)
         if (maxSide <= maxPx || maxSide <= 0) return src
         val ratio = maxPx.toFloat() / maxSide.toFloat()
-        val w = (src.width * ratio).toInt().coerceAtLeast(1)
-        val h = (src.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, w, h, true)
+        return Bitmap.createScaledBitmap(
+            src,
+            (src.width * ratio).toInt().coerceAtLeast(1),
+            (src.height * ratio).toInt().coerceAtLeast(1),
+            true
+        )
     }
 
     private fun resolveAppName(context: Context, pkg: String): String {

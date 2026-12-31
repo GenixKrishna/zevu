@@ -26,7 +26,11 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,8 +44,10 @@ import com.krishna.zevu.integrations.MediaSessionMonitor
 import com.krishna.zevu.overlay.IslandOverlayService
 import com.krishna.zevu.permissions.PermissionManager
 import com.krishna.zevu.ui.screens.AboutScreen
+import com.krishna.zevu.ui.screens.AppOpeningLogoReveal
 import com.krishna.zevu.ui.screens.CustomizationStudioScreen
 import com.krishna.zevu.ui.screens.FeatureManagerScreen
+import com.krishna.zevu.ui.screens.FirstLaunchOnboarding
 import com.krishna.zevu.ui.screens.HomeDashboardScreen
 import com.krishna.zevu.ui.screens.MediaDiagnosticsScreen
 import com.krishna.zevu.ui.screens.PerformanceCentreScreen
@@ -73,7 +79,29 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ZevuTheme {
-                ZevuMainScaffold()
+                val prefs = ZevuApp.instance.preferences
+                val cfg by prefs.config.collectAsState()
+                var showLaunchReveal by remember { mutableStateOf(cfg.onboardingCompleted && !cfg.reducedMotion) }
+
+                Box(modifier = Modifier.fillMaxSize().background(ZevuColors.Background)) {
+                    if (!cfg.onboardingCompleted) {
+                        FirstLaunchOnboarding(onComplete = {
+                            prefs.update { it.copy(onboardingCompleted = true) }
+                            val perms = PermissionManager.check(this@MainActivity)
+                            if (prefs.current().enabled && perms.overlayGranted) {
+                                IslandOverlayService.start(this@MainActivity)
+                            }
+                        })
+                    } else {
+                        ZevuMainScaffold()
+                        if (showLaunchReveal) {
+                            AppOpeningLogoReveal(
+                                reducedMotion = cfg.reducedMotion,
+                                onFinished = { showLaunchReveal = false }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

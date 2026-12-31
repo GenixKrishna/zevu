@@ -41,7 +41,8 @@ class ZevuPreferences(context: Context) {
     }
 
     fun resetDefaults() {
-        val def = IslandConfig()
+        val keepOnboarding = _config.value.onboardingCompleted
+        val def = IslandConfig(onboardingCompleted = keepOnboarding)
         _config.value = def
         saveConfig(def)
     }
@@ -68,7 +69,7 @@ class ZevuPreferences(context: Context) {
         if (pkg.isBlank()) return true
         val c = _config.value
         return if (c.useAllowlistMode) {
-            c.allowedApps.isEmpty() || pkg in c.allowedApps
+            pkg in c.allowedApps
         } else {
             pkg !in c.blockedApps
         }
@@ -78,6 +79,9 @@ class ZevuPreferences(context: Context) {
         val o = JSONObject().apply {
             put("enabled", c.enabled)
             put("startOnBoot", c.startOnBoot)
+            put("onboardingCompleted", c.onboardingCompleted)
+            put("lockscreenEnabled", c.lockscreenEnabled)
+            put("lockscreenPrivacyMode", c.lockscreenPrivacyMode.id)
             put("horizontalAlign", c.horizontalAlign.toDouble())
             put("verticalOffsetDp", c.verticalOffsetDp.toDouble())
             put("pillWidthDp", c.pillWidthDp.toDouble())
@@ -96,8 +100,13 @@ class ZevuPreferences(context: Context) {
             put("borderThicknessDp", c.borderThicknessDp.toDouble())
             put("shadowIntensity", c.shadowIntensity.toDouble())
             put("showClockInIdle", c.showClockInIdle)
+            put("showSecondsInClock", c.showSecondsInClock)
             put("showBatteryInIdle", c.showBatteryInIdle)
             put("showZevuMarkInIdle", c.showZevuMarkInIdle)
+            put("weatherEnabled", c.weatherEnabled)
+            put("weatherCity", c.weatherCity)
+            put("weatherUseLocation", c.weatherUseLocation)
+            put("specialDaysEnabled", c.specialDaysEnabled)
             put("springIntensity", c.springIntensity.toDouble())
             put("animationSpeed", c.animationSpeed.toDouble())
             put("morphIntensity", c.morphIntensity.toDouble())
@@ -138,9 +147,13 @@ class ZevuPreferences(context: Context) {
             val o = JSONObject(raw)
             val d = IslandConfig()
             val profCode = o.optInt("performanceProfile", d.performanceProfile.code)
+            val lockPrivId = o.optString("lockscreenPrivacyMode", d.lockscreenPrivacyMode.id)
             IslandConfig(
                 enabled = o.optBoolean("enabled", d.enabled),
                 startOnBoot = o.optBoolean("startOnBoot", d.startOnBoot),
+                onboardingCompleted = o.optBoolean("onboardingCompleted", d.onboardingCompleted),
+                lockscreenEnabled = o.optBoolean("lockscreenEnabled", d.lockscreenEnabled),
+                lockscreenPrivacyMode = LockscreenPrivacyMode.entries.find { it.id == lockPrivId } ?: d.lockscreenPrivacyMode,
                 horizontalAlign = o.optDouble("horizontalAlign", d.horizontalAlign.toDouble()).toFloat(),
                 verticalOffsetDp = o.optDouble("verticalOffsetDp", d.verticalOffsetDp.toDouble()).toFloat(),
                 pillWidthDp = o.optDouble("pillWidthDp", d.pillWidthDp.toDouble()).toFloat(),
@@ -159,8 +172,13 @@ class ZevuPreferences(context: Context) {
                 borderThicknessDp = o.optDouble("borderThicknessDp", d.borderThicknessDp.toDouble()).toFloat(),
                 shadowIntensity = o.optDouble("shadowIntensity", d.shadowIntensity.toDouble()).toFloat(),
                 showClockInIdle = o.optBoolean("showClockInIdle", d.showClockInIdle),
+                showSecondsInClock = o.optBoolean("showSecondsInClock", d.showSecondsInClock),
                 showBatteryInIdle = o.optBoolean("showBatteryInIdle", d.showBatteryInIdle),
                 showZevuMarkInIdle = o.optBoolean("showZevuMarkInIdle", d.showZevuMarkInIdle),
+                weatherEnabled = o.optBoolean("weatherEnabled", d.weatherEnabled),
+                weatherCity = o.optString("weatherCity", d.weatherCity),
+                weatherUseLocation = o.optBoolean("weatherUseLocation", d.weatherUseLocation),
+                specialDaysEnabled = o.optBoolean("specialDaysEnabled", d.specialDaysEnabled),
                 springIntensity = o.optDouble("springIntensity", d.springIntensity.toDouble()).toFloat(),
                 animationSpeed = o.optDouble("animationSpeed", d.animationSpeed.toDouble()).toFloat(),
                 morphIntensity = o.optDouble("morphIntensity", d.morphIntensity.toDouble()).toFloat(),

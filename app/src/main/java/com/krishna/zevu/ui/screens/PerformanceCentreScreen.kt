@@ -77,37 +77,47 @@ fun PerformanceCentreScreen() {
             }
             Spacer(Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCell(Modifier.weight(1f), "ACTIVE DISPLAY", "${activeHz.toInt()} Hz", ZevuColors.Cyan)
-                StatCell(
-                    Modifier.weight(1f),
-                    "MEASURED FPS",
-                    if ((diag?.totalMeasuredFrames ?: 0L) > 0L) "${"%.1f".format(diag?.measuredAvgFps ?: 0f)}" else "—",
-                    ZevuColors.Green
-                )
+                StatCell(Modifier.weight(1f), "DISPLAY HZ", "${activeHz.toInt()} Hz", ZevuColors.Cyan)
+                StatCell(Modifier.weight(1f), "TARGET FPS", "${(fpsEngine?.targetRefreshRateHz() ?: activeHz).toInt()} FPS", ZevuColors.Violet)
             }
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCell(
+                    Modifier.weight(1f),
+                    "RENDERED FPS",
+                    if ((diag?.totalMeasuredFrames ?: 0L) > 0L) "${"%.1f".format(diag?.measuredAvgFps ?: 0f)}" else "—",
+                    ZevuColors.Green
+                )
                 StatCell(
                     Modifier.weight(1f),
                     "AVG FRAME TIME",
                     if ((diag?.totalMeasuredFrames ?: 0L) > 0L) "${"%.1f".format(diag?.avgFrameTimeMs ?: 0f)} ms" else "—",
                     ZevuColors.Violet
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCell(
                     Modifier.weight(1f),
                     "DROPPED FRAMES",
                     "${diag?.droppedFrames ?: 0}",
                     if ((diag?.droppedFrames ?: 0) > 5) ZevuColors.Orange else ZevuColors.TextPrimary
                 )
+                StatCell(Modifier.weight(1f), "THERMAL STATE", diag?.thermalLabel ?: "Nominal", ZevuColors.Orange)
             }
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCell(Modifier.weight(1f), "THERMAL STATE", diag?.thermalLabel ?: "Nominal", ZevuColors.Orange)
                 StatCell(
                     Modifier.weight(1f),
                     "BATTERY SAVER",
                     if (diag?.isPowerSaveMode == true) "Active" else "Off",
                     if (diag?.isPowerSaveMode == true) ZevuColors.Orange else ZevuColors.Green
+                )
+                StatCell(
+                    Modifier.weight(1f),
+                    "EFFECT TIER",
+                    when (diag?.effectTier ?: 2) { 2 -> "Full"; 1 -> "Balanced"; else -> "Minimal" },
+                    ZevuColors.Cyan
                 )
             }
             Spacer(Modifier.height(10.dp))

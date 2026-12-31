@@ -1,7 +1,7 @@
 package com.krishna.zevu.integrations
 
 import android.app.Notification
-import android.content.Intent
+import android.app.Person
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -9,9 +9,12 @@ import android.graphics.drawable.Icon
 import android.media.session.MediaSession
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcelable
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.krishna.zevu.ZevuApp
+import com.krishna.zevu.core.AppIconCache
 import com.krishna.zevu.core.EventHub
 import com.krishna.zevu.core.EventType
 import com.krishna.zevu.core.IslandAction
@@ -20,9 +23,17 @@ import com.krishna.zevu.core.NotificationHistoryItem
 import com.krishna.zevu.overlay.IslandOverlayService
 
 /**
- * NotificationListenerService powering ZEVU's Notification, Message, Call,
- * Download, Alarm, and Screenshot island events.
- * Respects per-app allowlist/blocklist, privacy mode, and never silently sends replies.
+ * ZEVU v1.2.0 Smart Notification Listener Service.
+ *
+ * Features:
+ * - Scans `activeNotifications` immediately on `onListenerConnected()` so already-playing media
+ *   and existing notifications are picked up right away.
+ * - Extracts real PackageManager app icons (`AppIconCache`).
+ * - Detects real sender/username via MessagingStyle, EXTRA_CONVERSATION_TITLE, and app-specific hints
+ *   (WhatsApp, Instagram, Snapchat, Telegram, Messages) without ever fabricating identities.
+ * - Safely extracts attachment thumbnails (`EXTRA_PICTURE`) preserving aspect ratio.
+ * - Ignores ZEVU's own notifications to prevent loops.
+ * - Passes session package name cleanly to `MediaSessionMonitor` for session-scoped fallback metadata.
  */
 class ZevuNotificationListener : NotificationListenerService() {
 
@@ -37,6 +48,7 @@ class ZevuNotificationListener : NotificationListenerService() {
         "org.thoughtcrime.securesms",
         "com.facebook.orca",
         "com.instagram.android",
+        "com.snapchat.android",
         "com.discord"
     )
 
@@ -44,9 +56,9 @@ class ZevuNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         EventHub.setListenerConnected(true)
         MediaSessionMonitor.start(applicationContext)
-        // Re-check overlay start if user already enabled it
+        scanActiveNotifications()
         val cfg = ZevuApp.instance.preferences.current()
-        if (cfg.enabled && android.provider.Settings.canDrawOverlays(this)) {
+        if (cfg.enabled && Settings.canDrawOverlays(this)) {
             IslandOverlayService.start(this)
         }
     }
@@ -57,53 +69,78 @@ class ZevuNotificationListener : NotificationListenerService() {
         MediaSessionMonitor.stop()
     }
 
+    private fun scanActiveNotifications() {
+        runCatching {
+            val active = activeNotifications ?: return
+            for (sbn in active) {
+                if (sbn.packageName == packageName) continue
+                val notif = sbn.notification ?: continue
+                val extras = notif.extras ?: Bundle.EMPTY
+                val token = extractMediaToken(extras)
+                val cat = notif.category ?: ""
+                val tpl = extras.getString(Notification.EXTRA_TEMPLATE) ?: ""
+                if (token != null || cat == Notification.CATEGORY_TRANSPORT || tpl.contains("MediaStyle", true)) {
+                    MediaSessionMonitor.attachFromNotificationToken(
+                        context = applicationContext,
+                        sourcePackage = sbn.packageName ?: "",
+                        token = token,
+                        notifTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim(),
+                        notifArtist = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim(),
+                        notifArt = extractLargeIcon(notif)
+                    )
+                }
+            }
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
         val pkg = sbn.packageName ?: return
-        if (pkg == packageName) return
-
-        val prefs = ZevuApp.instance.preferences
-        val cfg = prefs.current()
-        if (!cfg.enabled || !prefs.isPackagePermitted(pkg)) return
+        if (pkg == packageName) return // Never create notification loops
 
         val notif = sbn.notification ?: return
-        // Skip pure group summaries so we don't duplicate child alerts
         if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val extras = notif.extras ?: Bundle.EMPTY
         val category = notif.category ?: ""
         val template = extras.getString(Notification.EXTRA_TEMPLATE) ?: ""
 
-        // Extract MediaSession.Token directly for rock-solid live media detection across OEM skins
-        val mediaToken: MediaSession.Token? = extractMediaToken(extras)
+        // Media sessions are handled regardless of notification allowlist if music feature is enabled
+        val mediaToken = extractMediaToken(extras)
         val isMediaNotification = mediaToken != null ||
             category == Notification.CATEGORY_TRANSPORT ||
             template.contains("MediaStyle", ignoreCase = true)
         if (isMediaNotification) {
-            val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
-            val rawArtist = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
-            val art = extractLargeIcon(notif)
             MediaSessionMonitor.attachFromNotificationToken(
                 context = applicationContext,
+                sourcePackage = pkg,
                 token = mediaToken,
-                notifTitle = rawTitle,
-                notifArtist = rawArtist,
-                notifArt = art
+                notifTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim(),
+                notifArtist = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim(),
+                notifArt = extractLargeIcon(notif)
             )
             return
         }
 
+        val prefs = ZevuApp.instance.preferences
+        val cfg = prefs.current()
+        if (!cfg.enabled || !prefs.isPackagePermitted(pkg)) return
+
         val appName = resolveAppName(pkg)
+        val appIcon = AppIconCache.getAppIcon(applicationContext, pkg, 96)
         val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+        val senderFromMsg = extractMessagingSender(extras)
         val bodyText = if (bigText.isNotEmpty()) bigText else rawText
 
         val isCall = category == Notification.CATEGORY_CALL
         val isAlarm = category == Notification.CATEGORY_ALARM
         val isMissedCall = category == Notification.CATEGORY_MISSED_CALL ||
-            (rawTitle.contains("missed call", ignoreCase = true) || rawText.contains("missed call", ignoreCase = true))
+            rawTitle.contains("missed call", ignoreCase = true) ||
+            rawText.contains("missed call", ignoreCase = true)
         val isMessage = category == Notification.CATEGORY_MESSAGE ||
             template.contains("MessagingStyle", ignoreCase = true) ||
             pkg in messagingPackages
@@ -111,29 +148,37 @@ class ZevuNotificationListener : NotificationListenerService() {
         val curProg = extras.getInt(Notification.EXTRA_PROGRESS, 0)
         val isIndet = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
         val hasProgress = (maxProg > 0 && curProg in 0..maxProg) || isIndet
-        val isScreenshot = rawTitle.contains("screenshot", ignoreCase = true) ||
-            bodyText.contains("screenshot", ignoreCase = true)
+        val isDownload = hasProgress && (
+            rawTitle.contains("download", true) ||
+                bodyText.contains("download", true) ||
+                category == Notification.CATEGORY_PROGRESS
+            )
+        val isScreenshot = rawTitle.contains("screenshot", true) || bodyText.contains("screenshot", true)
 
         val type = when {
-            isCall -> EventType.CALL
+            isCall || isMissedCall -> EventType.CALL
             isAlarm -> EventType.ALARM_URGENT
-            isMissedCall -> EventType.CALL
             isMessage -> EventType.MESSAGE
             hasProgress || isScreenshot -> EventType.TIMER_ACTIVITY
             else -> EventType.NOTIFICATION
         }
 
-        // Respect per-feature toggles
         when (type) {
             EventType.CALL -> if (!cfg.enableCalls) return
             EventType.MESSAGE -> if (!cfg.enableMessages) return
             EventType.NOTIFICATION -> if (!cfg.enableNotifications) return
-            EventType.TIMER_ACTIVITY -> if (!cfg.enableTimers && !cfg.enableNotifications) return
-            EventType.ALARM_URGENT -> if (!cfg.enableTimers && !cfg.enableNotifications) return
+            EventType.TIMER_ACTIVITY, EventType.ALARM_URGENT ->
+                if (!cfg.enableTimers && !cfg.enableNotifications) return
             else -> {}
         }
 
-        // Privacy checks
+        val senderName = when {
+            senderFromMsg.isNotBlank() -> senderFromMsg
+            convTitle.isNotBlank() -> convTitle
+            rawTitle.isNotBlank() && rawTitle != appName -> rawTitle
+            else -> ""
+        }
+
         val isSensitive = cfg.privacyMode ||
             (cfg.hideSensitiveContent && notif.visibility == Notification.VISIBILITY_PRIVATE)
         val displayTitle = when {
@@ -150,12 +195,17 @@ class ZevuNotificationListener : NotificationListenerService() {
 
         val actions = extractActions(notif)
         val largeBitmap = extractLargeIcon(notif)
+        val attachmentBitmap = if (!isSensitive) extractPicturePreview(extras) else null
         val progressFloat = if (maxProg > 0) (curProg.toFloat() / maxProg.toFloat()).coerceIn(0f, 1f) else null
 
         val accentHex = when {
             isMissedCall -> 0xFFFF5578
             isCall -> 0xFF35E6A5
             isAlarm -> 0xFFFFAD42
+            pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b" -> 0xFF35E6A5
+            pkg == "com.instagram.android" -> 0xFFFF5578
+            pkg == "com.snapchat.android" -> 0xFFFFD84D
+            pkg.startsWith("org.telegram") -> 0xFF36D9FF
             isMessage -> 0xFF4F8CFF
             hasProgress -> 0xFF36D9FF
             else -> 0xFF36D9FF
@@ -170,13 +220,8 @@ class ZevuNotificationListener : NotificationListenerService() {
         }
 
         val count = notif.number.coerceAtLeast(1)
-        val dedupKey = if (type == EventType.MESSAGE) "msg:$pkg:$rawTitle" else sbn.key
+        val dedupKey = if (type == EventType.MESSAGE) "msg:$pkg:${senderName.ifBlank { rawTitle }}" else sbn.key
 
-        val isDownload = hasProgress && (
-            rawTitle.contains("download", ignoreCase = true) ||
-                bodyText.contains("download", ignoreCase = true) ||
-                category == Notification.CATEGORY_PROGRESS
-            )
         val event = IslandEvent(
             id = sbn.key,
             dedupKey = dedupKey,
@@ -184,6 +229,7 @@ class ZevuNotificationListener : NotificationListenerService() {
             title = displayTitle,
             subtitle = if (subText.isNotBlank()) subText else appName,
             body = displayBody,
+            senderName = senderName,
             appName = appName,
             packageName = pkg,
             accentHex = accentHex,
@@ -199,13 +245,14 @@ class ZevuNotificationListener : NotificationListenerService() {
             isDownload = isDownload,
             extraBadge = if (isMissedCall) "Missed" else if (count > 1) "$count" else "",
             artwork = largeBitmap,
+            appIcon = appIcon,
+            attachmentBitmap = attachmentBitmap,
             contentIntent = notif.contentIntent,
             actions = actions
         )
 
         EventHub.post(event, prioritizeMediaOverNotifications = cfg.prioritizeMediaOverNotifications)
 
-        // Store non-sensitive preview in local-only history if enabled
         if (cfg.keepHistory && !hasProgress) {
             prefs.addHistory(
                 NotificationHistoryItem(
@@ -223,7 +270,44 @@ class ZevuNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
+        sbn.packageName?.let { pkg ->
+            MediaSessionMonitor.onMediaNotificationRemoved(pkg)
+        }
         EventHub.remove(sbn.key)
+    }
+
+    private fun extractMessagingSender(extras: Bundle): String {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val arr: Array<out Parcelable>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+            } else {
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            }
+            val lastBundle = arr?.lastOrNull() as? Bundle ?: return ""
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                val person: Person? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    lastBundle.getParcelable("sender_person", Person::class.java)
+                } else {
+                    lastBundle.getParcelable("sender_person")
+                }
+                person?.name?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+            lastBundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractPicturePreview(extras: Bundle): Bitmap? {
+        return runCatching {
+            val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
+            } else {
+                extras.getParcelable(Notification.EXTRA_PICTURE)
+            } ?: return null
+            scaleDown(bmp, 320)
+        }.getOrNull()
     }
 
     @Suppress("DEPRECATION")
@@ -246,11 +330,10 @@ class ZevuNotificationListener : NotificationListenerService() {
                 label.contains("dismiss", true) ||
                 label.contains("end", true) ||
                 label.contains("hang up", true)
-            val replyInput = action.remoteInputs?.firstOrNull()
             IslandAction(
                 label = label,
                 pendingIntent = action.actionIntent,
-                remoteInput = replyInput,
+                remoteInput = action.remoteInputs?.firstOrNull(),
                 isDestructive = destructive
             )
         }
@@ -261,9 +344,9 @@ class ZevuNotificationListener : NotificationListenerService() {
             val icon: Icon? = notif.getLargeIcon()
             val drawable = icon?.loadDrawable(this) ?: return null
             if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                scaleDown(drawable.bitmap, 128)
+                scaleDown(drawable.bitmap, 160)
             } else {
-                val bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                val bmp = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 drawable.setBounds(0, 0, canvas.width, canvas.height)
                 drawable.draw(canvas)

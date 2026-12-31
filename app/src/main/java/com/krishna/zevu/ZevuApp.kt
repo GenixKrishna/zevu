@@ -7,6 +7,7 @@ import android.os.Build
 import com.krishna.zevu.core.RustBridge
 import com.krishna.zevu.core.ZevuPreferences
 import com.krishna.zevu.integrations.TimerEngine
+import com.krishna.zevu.integrations.WeatherManager
 
 class ZevuApp : Application() {
 
@@ -21,6 +22,7 @@ class ZevuApp : Application() {
         RustBridge.engineVersion()
         createNotificationChannels()
         TimerEngine.init(this)
+        WeatherManager.init(this)
     }
 
     private fun createNotificationChannels() {

@@ -21,10 +21,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.krishna.zevu.ZevuApp
 import com.krishna.zevu.core.IslandThemePreset
+import com.krishna.zevu.integrations.WeatherManager
+import kotlinx.coroutines.launch
 import com.krishna.zevu.ui.components.GlassCard
 import com.krishna.zevu.ui.components.LiveIslandPreview
 import com.krishna.zevu.ui.components.SectionHeader
@@ -47,6 +51,8 @@ fun CustomizationStudioScreen() {
     val context = LocalContext.current
     val prefs = ZevuApp.instance.preferences
     val config by prefs.config.collectAsState()
+    val weather by WeatherManager.weather.collectAsState()
+    val scope = rememberCoroutineScope()
 
     val accentSwatches = listOf(
         0xFFA78BFA to "Violet",
@@ -217,21 +223,88 @@ fun CustomizationStudioScreen() {
                 { v -> prefs.update { it.copy(glowIntensity = v) } }
             )
             SettingSliderRow(
+                "Drop Shadow Intensity",
+                "${(config.shadowIntensity * 100).toInt()}%",
+                config.shadowIntensity,
+                0f..1f,
+                { v -> prefs.update { it.copy(shadowIntensity = v) } }
+            )
+            SettingSliderRow(
                 "Border Thickness",
                 "${"%.1f".format(config.borderThicknessDp)} dp",
                 config.borderThicknessDp,
                 0f..2.5f,
                 { v -> prefs.update { it.copy(borderThicknessDp = v) } }
             )
-            SettingToggleRow("Show ZEVU Mark in Idle", "Display brand dot and text when idle", config.showZevuMarkInIdle, { v ->
+            SettingToggleRow("Show ZEVU Mark in Idle", "Display geometric Z symbol when idle", config.showZevuMarkInIdle, { v ->
                 prefs.update { it.copy(showZevuMarkInIdle = v) }
             })
-            SettingToggleRow("Show Clock in Idle", "Minimal tabular clock inside collapsed pill", config.showClockInIdle, { v ->
+            SettingToggleRow("Show Live Clock in Idle", "Device 12h/24h clock inside collapsed pill", config.showClockInIdle, { v ->
                 prefs.update { it.copy(showClockInIdle = v) }
+            })
+            SettingToggleRow("Show Seconds (HH:MM:SS)", "Updates every second, pauses when screen is off", config.showSecondsInClock, { v ->
+                prefs.update { it.copy(showSecondsInClock = v) }
             })
             SettingToggleRow("Show Battery in Idle", "Battery percentage when clock is hidden", config.showBatteryInIdle, { v ->
                 prefs.update { it.copy(showBatteryInIdle = v) }
             })
+        }
+
+        Spacer(Modifier.height(12.dp))
+        // Smart Dashboard: Weather & Special Days
+        GlassCard {
+            Text("Smart Dashboard Info", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ZevuColors.TextPrimary)
+            Spacer(Modifier.height(6.dp))
+            SettingToggleRow(
+                "Indian Festivals & Special Days",
+                "Offline India holiday & festival cards (zero empty cards)",
+                config.specialDaysEnabled,
+                { v -> prefs.update { it.copy(specialDaysEnabled = v) } },
+                accent = ZevuColors.Orange
+            )
+            SettingToggleRow(
+                "Enable Weather (Opt-in HTTPS)",
+                "Uses Open-Meteo with manual city or optional coarse location",
+                config.weatherEnabled,
+                { v ->
+                    prefs.update { it.copy(weatherEnabled = v) }
+                    if (v) scope.launch { WeatherManager.refreshIfNeeded(context, force = true) }
+                },
+                accent = ZevuColors.Cyan
+            )
+            if (config.weatherEnabled) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = config.weatherCity,
+                    onValueChange = { city -> prefs.update { it.copy(weatherCity = city) } },
+                    label = { Text("City Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                SettingToggleRow(
+                    "Use Coarse Location",
+                    "Fallback to manual city if permission not granted",
+                    config.weatherUseLocation,
+                    { v -> prefs.update { it.copy(weatherUseLocation = v) } }
+                )
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            val res = WeatherManager.refreshIfNeeded(context, force = true)
+                            Toast.makeText(context, "Weather: ${res.statusMessage}", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        if (weather.available && weather.temperatureC != null)
+                            "Refresh Weather (${weather.temperatureC?.toInt()}°C · ${weather.cityName})"
+                        else "Fetch Weather (${weather.statusMessage})"
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(12.dp))
